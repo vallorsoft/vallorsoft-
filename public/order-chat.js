@@ -303,7 +303,7 @@
 
     // Ár + km
     var km = d.km != null ? d.km : d.route_km;
-    var sec5 = row(T('och.price'), d.pret != null ? '<b>' + esc(fmtNum(d.pret)) + ' EUR</b>' : esc(T('och.none')));
+    var sec5 = row(T('och.price'), d.pret != null ? '<b>' + esc(fmtNum(d.pret)) + ' ' + esc(d.valuta || 'EUR') + '</b>' : esc(T('och.none')));
     var uits = d.uit_codes || [];
     var uitH = uits.map(function (c, i) {
       var doc = S.uitDocs[c];

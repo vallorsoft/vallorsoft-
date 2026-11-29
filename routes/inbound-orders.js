@@ -183,6 +183,8 @@ async function approveInbound(req, inboundId, assign) {
     const client = String(ex.client || '').trim();
     const ref = String(ex.ref || '').trim();
     const pret = Number(ex.pret || 0) || 0;
+    // Ár pénzneme a kiolvasásból (alap EUR, ha nem ismerhető fel).
+    const valuta = require('../lib/orderCurrency').normalizeOrderCurrency(ex.valuta);
     const km = Number(ex.km || 0) || 0;
     const loc_incarcare = String(ex.loc_incarcare || '').trim();
     const loc_descarcare = String(ex.loc_descarcare || '').trim();
@@ -259,6 +261,11 @@ async function approveInbound(req, inboundId, assign) {
       throw txErr;
     } finally {
       dbc.release();
+    }
+
+    if (valuta !== 'EUR') {
+      try { await pool.query('UPDATE orders SET valuta=$1 WHERE id=$2 AND company_id=$3', [valuta, id, company_id]); }
+      catch (e) { console.error('valuta mentés hiba (inbound, fuvar mentve):', e.message); }
     }
 
     // Több felrakó / lerakó pont — az AI-kiolvasás pickups[]/deliveries[]

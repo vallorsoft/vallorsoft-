@@ -37,7 +37,7 @@
     _set('oClient', f.client);
     // A fuvar-egyedi mezők ürítése (dátum/ref/UIT újra megadandó)
     _set('oRef', ''); _set('oUit', '');
-    _set('oPret', f.pret); _set('oKm', f.km); _set('oSuly', f.suly_kg);
+    _set('oPret', f.pret); _set('oValuta', f.valuta || 'EUR'); _set('oKm', f.km); _set('oSuly', f.suly_kg);
     _set('oHossz', f.hossz_cm); _set('oSzel', f.szel_cm); _set('oMag', f.mag_cm);
     var ftl = document.getElementById('oFtl'), ltl = document.getElementById('oLtl');
     if (ftl) ftl.checked = (f.load_type === 'FTL');
@@ -151,7 +151,7 @@
       if (x.client) meta.push('🏢 ' + h(x.client));
       if (x.route) meta.push('📍 ' + h(x.route) + (x.stops_count > 2 ? ' (' + x.stops_count + ')' : ''));
       if (x.load_type) meta.push(h(x.load_type));
-      if (x.pret != null) meta.push(h(x.pret) + ' €');
+      if (x.pret != null) meta.push(h(x.pret) + ' ' + h(x.valuta || 'EUR'));
       meta.push('🔁 ' + (x.use_count || 0) + '×');
       return '<div class="glass-soft" style="padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:center;">' +
         '<div style="flex:1;min-width:0;">' +

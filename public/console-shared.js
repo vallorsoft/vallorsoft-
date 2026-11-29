@@ -956,6 +956,7 @@ var OI_FIELDS = [
   { k:'data_incarcare',  label:'Felrakás dátuma',   re:/(felrak|incarc|load|pickup).*(dat|date|nap)/i },
   { k:'data_descarcare', label:'Lerakás dátuma',    re:/(lerak|descarc|unload|deliv).*(dat|date|nap)/i },
   { k:'pret',            label:'Ár',                re:/\bar\b|ár|pret|price|fuvardij|díj|tarif|fee|amount/i },
+  { k:'valuta',          label:'Pénznem / Valută',  re:/valut|penznem|pénznem|currency|moneda|deviz|w[aä]hrung/i },
   { k:'km',              label:'Km',                re:/\bkm\b|távol|distan|distanta/i },
   { k:'suly_kg',         label:'Súly (kg)',         re:/suly|súly|weight|greutate|\bkg\b|tonna|massa/i },
   { k:'load_type',       label:'FTL/LTL típus',     re:/ftl|ltl|rakomany|rakomány|load.?type|tip.*marf/i },
@@ -1062,6 +1063,9 @@ function oiBuildRow(r){
     else if(fl.k==='load_type') o[fl.k]=oiLoadType(v);
     else o[fl.k]=(v||'').trim();
   });
+  // Pénznem: külön oszlop VAGY az ár-cellában (pl. „1500 RON"); alap EUR.
+  if(o.valuta) o.valuta=vsOrderCur(o.valuta);
+  else { var _pci=oiColIndex('pret'); var _pcv=(_pci>=0&&_pci<r.length)?String(r[_pci]||''):''; var _m=_pcv.match(/[A-Za-z€$]{1,6}/); o.valuta=_m?vsOrderCur(_m[0]):'EUR'; }
   if(o.email_sofer) o.sofer_type='Intern';
   else if(o.firma_extern) o.sofer_type='Extern';
   var extra={};
@@ -1200,6 +1204,23 @@ function orderScanFile(input){
   });
 }
 
+// Fuvar-ár pénzneme — kliens-oldali normalizálás (szerver párja: lib/orderCurrency.js).
+// Sorrend: EUR (alap) → RON → többi. Ismeretlen / üres → fallback (alap 'EUR').
+var VS_ORDER_CURRENCIES=['EUR','RON','HUF','USD','GBP','CHF','PLN','CZK','BGN'];
+function vsOrderCur(v,fallback){
+  var fb=(fallback===undefined)?'EUR':fallback;
+  var x=String(v==null?'':v).trim().toUpperCase().replace(/\./g,'');
+  if(!x) return fb;
+  var al={LEI:'RON',LEU:'RON','€':'EUR',EURO:'EUR',FT:'HUF',FORINT:'HUF','$':'USD'};
+  if(al[x]) x=al[x];
+  return VS_ORDER_CURRENCIES.indexOf(x)>=0?x:fb;
+}
+// Ár + pénznem kiírása (pl. „1 500 EUR"). 0 / üres → '—'.
+function vsFmtPrice(pret,valuta){
+  var n=Number(pret)||0; if(!n) return '—';
+  return n.toLocaleString('ro-RO',{maximumFractionDigits:2})+' '+vsOrderCur(valuta);
+}
+
 // A kiolvasott mezők beírása az űrlapra. Csak a NEM üres AI-értékeket írja
 // (a null mezők a meglévő kézi tartalmat nem törlik). Visszatér: hány mező
 // töltődött ki.
@@ -1213,6 +1234,8 @@ function orderScanFill(f){
   set('oClient',f.client);
   set('oRef',f.ref);
   set('oPret',f.pret);
+  // Pénznem a kiolvasásból: csak ismert kód kerül a választóba (alap EUR marad).
+  if(f.valuta){ var _vc=vsOrderCur(f.valuta,''); var _vs=document.getElementById('oValuta'); if(_vc&&_vs){ _vs.value=_vc; n++; } }
   set('oKm',f.km);
   set('oSuly',f.suly_kg);
   set('oHossz',f.hossz_cm); set('oSzel',f.szel_cm); set('oMag',f.mag_cm);
@@ -1392,6 +1415,7 @@ function createOrder(){
     ref:document.getElementById('oRef').value.trim(),
     series_id:(document.getElementById('oSeria')||{}).value||null,
     pret:document.getElementById('oPret').value,
+    valuta:vsOrderCur((document.getElementById('oValuta')||{}).value),
     km:document.getElementById('oKm').value,
     suly_kg:(document.getElementById('oSuly')||{}).value||null,
     load_type:loadTypeValue('oFtl','oLtl'),
@@ -1447,6 +1471,7 @@ function createOrder(){
       const _el=document.getElementById('oExtraStopsList'); if(_el) _el.innerHTML='';
       try { window.__ocStopsSeq = null; } catch (_) {}
       ['oFtl','oLtl'].forEach(id=>{const el=document.getElementById(id);if(el)el.checked=false;});
+      {const _cv=document.getElementById('oValuta'); if(_cv) _cv.value='EUR';}
       refreshDimReq();
       if(typeof resetRouteState==='function')resetRouteState('create');
       document.querySelectorAll('input[name="oSoferType"]').forEach(r=>{if(r.value==='None')r.checked=true;});
@@ -2133,7 +2158,8 @@ function oeUpdateMargin(){
   var pret=parseFloat((document.getElementById('oePret')||{}).value)||0;
   var cost=parseFloat((document.getElementById('oeCarrierCost')||{}).value)||0;
   var el=document.getElementById('oeMargin'); if(!el) return;
-  if(cost>0){ var m=pret-cost; el.innerHTML=t('cs.ca.margin')+'<b style="color:'+(m>=0?'var(--status-ok)':'var(--status-danger)')+';">'+(m>=0?'+':'')+Math.round(m)+' €</b>'; }
+  var _cur=vsOrderCur((document.getElementById('oeValuta')||{}).value);
+  if(cost>0){ var m=pret-cost; el.innerHTML=t('cs.ca.margin')+'<b style="color:'+(m>=0?'var(--status-ok)':'var(--status-danger)')+';">'+(m>=0?'+':'')+Math.round(m)+' '+(_cur==='EUR'?'€':_cur)+'</b>'; }
   else el.textContent='';
 }
 
@@ -5693,7 +5719,10 @@ function openOrderBulkEdit(){
   var cache = window._ordersAllCache || [];
   var sel = cache.filter(function(c){ return ids.indexOf(String(c.id)) !== -1; });
   var notFinal = sel.filter(function(c){ return ['Alocat','In Curs','Extern'].indexOf(c.status) !== -1; }).length;
-  var sum = sel.reduce(function(a,c){ return a + (parseFloat(c.pret)||0); }, 0);
+  // Összeg pénznemenként (vegyes EUR/RON kijelölésnél nem adjuk össze őket).
+  var _sumBy = {};
+  sel.forEach(function(c){ var k=vsOrderCur(c.valuta); _sumBy[k]=(_sumBy[k]||0)+(parseFloat(c.pret)||0); });
+  var sumTxt = Object.keys(_sumBy).map(function(k){ return _sumBy[k].toLocaleString('ro-RO',{maximumFractionDigits:2})+' '+k; }).join(' + ') || '0 EUR';
   var today = new Date(); var iso = today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
   var back = document.createElement('div');
   back.id = 'vsBulkBack'; back.className = 'modal-back';
@@ -5704,7 +5733,7 @@ function openOrderBulkEdit(){
   back.innerHTML = '<div class="modal glass" style="max-width:600px;width:100%;max-height:90vh;overflow:auto;padding:20px;border-radius:14px;">'
     + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><h3 style="margin:0;font-size:16px;">✏️ '+esc(t('list.bulkTitle'))+'</h3>'
     + '<button type="button" class="btn ghost" onclick="closeOrderBulkEdit()" style="font-size:20px;line-height:1;padding:4px 10px;">×</button></div>'
-    + '<div style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">'+esc(t('list.bulkSub', { n: ids.length, sum: sum.toLocaleString('ro-RO',{maximumFractionDigits:2}) }))+'</div>'
+    + '<div style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">'+esc(t('list.bulkSub', { n: ids.length, sum: sumTxt }))+'</div>'
     + '<div style="font-size:12px;color:var(--muted);margin-bottom:10px;">'+esc(t('list.bulkHint'))+'</div>'
     + (notFinal ? row('vsBulkFin', '🏁', t('list.bulkFinalize', { n: notFinal }), '<div style="font-size:12px;color:var(--muted);">'+esc(t('list.bulkFinalizeHint'))+'</div>') : '')
     + row('vsBulkInv', '🧾', t('cs.pd.invoiceNo')||'Számlaszám', '<input class="input" id="vsBulkInv" type="text" maxlength="50" placeholder="'+esc(t('list.bulkInvPh'))+'">')
@@ -6226,7 +6255,7 @@ function renderFilteredOrders(list) {
     // alakul, és a label (Ügyfél/Útvonal/…) a cella elé kerül (CSS ::before).
     return '<tr class="vsl-orow vsl-orow-'+sc+'"'+rowStyle+'><td class="vsl-orow-first" data-label="'+t('list.colId')+'" title="'+esc(String(c.id))+'">'+idCell+'</td><td data-label="'+t('list.colClient')+'">'+clientCell+'</td>'+
       '<td data-label="'+t('list.colRoute')+'">'+routeCell+'</td>'+
-      '<td data-label="'+t('list.colKm')+'">'+(c.km||'—')+(c.route_km!=null&&c.route_km!==''?' <span class="badge info" style="font-size:10px;padding:1px 6px;white-space:nowrap;" title="'+t('cs.tt.autoRouteKm')+'">🗺️ '+c.route_km+'</span>':'')+'</td><td data-label="'+t('list.colPrice')+'">'+(c.pret||'—')+'</td>'+
+      '<td data-label="'+t('list.colKm')+'">'+(c.km||'—')+(c.route_km!=null&&c.route_km!==''?' <span class="badge info" style="font-size:10px;padding:1px 6px;white-space:nowrap;" title="'+t('cs.tt.autoRouteKm')+'">🗺️ '+c.route_km+'</span>':'')+'</td><td data-label="'+t('list.colPrice')+'">'+esc(vsFmtPrice(c.pret,c.valuta))+'</td>'+
       '<td data-label="'+t('list.colDriver')+'">'+soferCell+'</td><td data-label="'+t('list.colTractor')+'">'+esc(c.rendszam_camion||'—')+'</td>'+
       '<td data-label="'+t('list.colStatus')+'">'+statusSel+'</td>'+
       '<td class="vs-row-actions" id="actcell-'+c.id+'">'+
@@ -6306,7 +6335,7 @@ function _downloadSelectedOrdersBuild(_pdfTpl) {
       '<td style="vertical-align:top;">'+esc(c.loc_incarcare||'—')+'</td>'+
       '<td style="vertical-align:top;">'+esc(c.loc_descarcare||'—')+'</td>'+
       '<td style="text-align:right;vertical-align:top;">'+esc(String(c.km||'—'))+'</td>'+
-      '<td style="text-align:right;vertical-align:top;">'+esc(String(c.pret||'—'))+'</td>'+
+      '<td style="text-align:right;vertical-align:top;">'+esc(vsFmtPrice(c.pret,c.valuta))+'</td>'+
       '<td style="vertical-align:top;">'+esc(soferInfo)+
         (legCount > 0 ? ' <b style="color:#6366f1;font-size:10px;">(+'+legCount+t('cs.pr.legCount')+')</b>' : '')+
       '</td>'+
@@ -6530,6 +6559,7 @@ function openOrderEdit(id) {
       document.getElementById('oeDataInc').value = o.data_incarcare ? o.data_incarcare.split('T')[0] : '';
       document.getElementById('oeDataDesc').value = o.data_descarcare ? o.data_descarcare.split('T')[0] : '';
       document.getElementById('oePret').value = o.pret||0;
+      var oeValEl = document.getElementById('oeValuta'); if(oeValEl) oeValEl.value = vsOrderCur(o.valuta);
       document.getElementById('oeKm').value = o.km||0;
       var oeSulyEl = document.getElementById('oeSuly'); if(oeSulyEl) oeSulyEl.value = (o.suly_kg==null?'':o.suly_kg);
       var oeFtlEl = document.getElementById('oeFtl'); if(oeFtlEl) oeFtlEl.checked = (o.load_type==='FTL');
@@ -6958,6 +6988,7 @@ function saveOrderEdit() {
     data_incarcare:   document.getElementById('oeDataInc').value||null,
     data_descarcare:  document.getElementById('oeDataDesc').value||null,
     pret:             document.getElementById('oePret').value,
+    valuta:           document.getElementById('oeValuta') ? vsOrderCur(document.getElementById('oeValuta').value) : undefined,
     km:               document.getElementById('oeKm').value,
     suly_kg:          (document.getElementById('oeSuly')||{}).value||null,
     toll_cost:        (document.getElementById('oeToll')||{}).value||null,
@@ -7128,13 +7159,15 @@ function openPaymentModal(id, pret, paid){
     pret=c?parseFloat(c.pret)||0:0;
     paid=c?parseFloat(c.paid_amount)||0:0;
   }
+  var _pc=(window._ordersAllCache||[]).find(function(x){return String(x.id)===String(id);});
+  var _payCur=vsOrderCur(_pc&&_pc.valuta);
   _payPret=parseFloat(pret)||0;
   _payPaid=parseFloat(paid)||0;
   var marad=Math.max(_payPret-_payPaid,0);
   document.getElementById('payOrderId').textContent=id;
-  document.getElementById('payPretLbl').textContent=_payPret.toLocaleString('hu-HU');
-  document.getElementById('payPaidLbl').textContent=_payPaid.toLocaleString('hu-HU');
-  document.getElementById('payRemainLbl').textContent=marad.toLocaleString('hu-HU');
+  document.getElementById('payPretLbl').textContent=_payPret.toLocaleString('hu-HU')+' '+_payCur;
+  document.getElementById('payPaidLbl').textContent=_payPaid.toLocaleString('hu-HU')+' '+_payCur;
+  document.getElementById('payRemainLbl').textContent=marad.toLocaleString('hu-HU')+' '+_payCur;
   document.getElementById('payAmount').value='';
   document.getElementById('payNote').value='';
   var rb=document.getElementById('payResetBtn');

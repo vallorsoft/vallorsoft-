@@ -30,6 +30,7 @@
 // ============================================================
 'use strict';
 
+const { normalizeOrderCurrency } = require('../lib/orderCurrency');
 const pool = require('../db');
 const { extractJson } = require('../lib/geminiJson');
 const { featureEnabled } = require('../lib/featureEnabled');
@@ -165,6 +166,8 @@ function sanitizeDraft(d) {
     szel_cm: _int(j.szel_cm),
     mag_cm: _int(j.mag_cm),
     pret: _num(j.pret),
+    // Ár pénzneme — alap EUR; csak ismert kód marad (lib/orderCurrency).
+    valuta: normalizeOrderCurrency(j.valuta),
     km: _int(j.km),
     driver_name: _str(j.driver_name, 120),
     email_sofer: _str(j.email_sofer, 200),
@@ -309,7 +312,7 @@ async function loadOrderDraft(cid, ref) {
   const d = sanitizeDraft({
     client: o.client, client_id: o.client_id, ref: o.ref, stops,
     load_type: o.load_type, suly_kg: o.suly_kg, hossz_cm: o.hossz_cm, szel_cm: o.szel_cm, mag_cm: o.mag_cm,
-    pret: Number(o.pret) > 0 ? o.pret : null, km: Number(o.km) > 0 ? o.km : null,
+    pret: Number(o.pret) > 0 ? o.pret : null, valuta: o.valuta || 'EUR', km: Number(o.km) > 0 ? o.km : null,
     // Csak a belső sofőr kerül a vázlatba (a külsős/alvállalkozói kiosztás érintetlen marad).
     driver_name: o.email_sofer ? o.nume_sofer : null,
     email_sofer: o.email_sofer || null, nume_sofer: o.email_sofer ? o.nume_sofer : null,
@@ -346,6 +349,7 @@ function buildSystemPrompt(today) {
     'Client (megrendelő / beneficiar) is the company that ORDERS and PAYS — it is NOT automatically the loading company. Only fill "client" if the user states it (or says the loader is the client). If the user writes a Romanian CUI/CIF (digits, maybe with RO prefix) for the client, put it in client_cui.',
     'Driver: put the driver name exactly as written into driver_name. If the user says "his/her truck" / "hozzá tartozó autó" / "a lui", leave the plates empty (the system pairs them). Plates only if explicitly written.',
     'The previous draft may be an EXISTING order loaded for editing: then keep every field unchanged except what the dispatcher explicitly asks to change.',
+    'valuta: currency of the price (pret) — "EUR" by default; "RON" if the dispatcher writes lei/RON; other ISO codes (HUF, USD…) only if explicitly written. Keep the previous value unless changed.',
     'uit_codes: RO e-Transport UIT codes (max 16 letters/digits) — keep the previous list; add only codes the dispatcher explicitly writes; remove one only if asked.',
     'You can ONLY edit this draft. You CANNOT upload or attach documents, open or look up other existing orders, or change saved orders from here. If the message is not about the draft (e.g. a document, an existing order number, "this order"), do NOT change any field and do NOT claim you did anything — reply briefly that the dispatcher should name the order number (e.g. CMD-2026-0042) or use the 📎 document upload. Never write a bare order number into the ref field unless the user explicitly says it is the reference.',
     'Never invent data. Unknown fields = null. Do not ask about fields the system can derive (km, plates of the assigned truck).',
@@ -353,7 +357,7 @@ function buildSystemPrompt(today) {
     'If the LAST dispatcher message is clearly NOT about this draft (a question about other data, an action on another existing order, opening a page, anything else), set "off_topic": true and leave the draft unchanged.',
     'Return ONLY JSON with this shape:',
     '{"off_topic": false, "reply": "1-2 short, natural sentences to the dispatcher in THEIR language (Hungarian or Romanian) — say what you understood/changed like a colleague would, not as a field list",',
-    ' "draft": {"client": null, "client_cui": null, "ref": null, "stops": [{"kind": "pickup", "loc": null, "firma": null, "data": null}], "load_type": null, "suly_kg": null, "hossz_cm": null, "szel_cm": null, "mag_cm": null, "pret": null, "km": null, "driver_name": null, "rendszam_camion": null, "rendszam_remorca": null, "uit_codes": []},',
+    ' "draft": {"client": null, "client_cui": null, "ref": null, "stops": [{"kind": "pickup", "loc": null, "firma": null, "data": null}], "load_type": null, "suly_kg": null, "hossz_cm": null, "szel_cm": null, "mag_cm": null, "pret": null, "valuta": "EUR", "km": null, "driver_name": null, "rendszam_camion": null, "rendszam_remorca": null, "uit_codes": []},',
     ' "questions": [{"key": "client|stops|dates|load_type|dims|driver|price|other", "text": "short question in the user language", "options": ["up to 4 short clickable answers"]}]}',
     'Ask at most 3 questions, only about genuinely missing or ambiguous REQUIRED data: client, stop location, stop date, FTL/LTL, LTL dimensions. Price is optional: never ask about it more than once. If nothing is missing, "questions" must be [].',
   ].join('\n');
@@ -376,7 +380,7 @@ function _aiView(d) {
   return {
     client: d.client, client_cui: d.client_cui, ref: d.ref, stops: d.stops,
     load_type: d.load_type, suly_kg: d.suly_kg, hossz_cm: d.hossz_cm, szel_cm: d.szel_cm, mag_cm: d.mag_cm,
-    pret: d.pret, km: d.km, driver_name: d.driver_name || d.nume_sofer,
+    pret: d.pret, valuta: d.valuta, km: d.km, driver_name: d.driver_name || d.nume_sofer,
     rendszam_camion: d.rendszam_camion, rendszam_remorca: d.rendszam_remorca,
     uit_codes: d.uit_codes,
   };
@@ -913,6 +917,7 @@ handlers.orderChatCreate = async function (req, res, args) {
       client: d.client,
       ref: d.ref || '',
       pret: d.pret || 0,
+      valuta: d.valuta || 'EUR',
       km,
       stops: d.stops.map((s) => ({ kind: s.kind, loc: s.loc, firma: s.firma, data: s.data })),
       loc_incarcare: pickups[0].loc, firma_incarcare: pickups[0].firma, data_incarcare: pickups[0].data,
@@ -965,7 +970,7 @@ async function _saveEdit(req, res, cid, d, pickups, deliveries, km, uitDocs, con
   }
   const c = cur.rows[0];
   const payload = {
-    client: d.client, ref: d.ref || '', pret: d.pret || 0, km,
+    client: d.client, ref: d.ref || '', pret: d.pret || 0, valuta: d.valuta || 'EUR', km,
     stops: d.stops.map((s) => ({ kind: s.kind, loc: s.loc, firma: s.firma, data: s.data })),
     loc_incarcare: pickups[0].loc, firma_incarcare: pickups[0].firma, data_incarcare: pickups[0].data,
     loc_descarcare: deliveries[deliveries.length - 1].loc,

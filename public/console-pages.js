@@ -75,7 +75,7 @@ function loadOrdersDone(){
       var drv = o.nume_sofer || (o.sofer_type==='Extern' ? (o.firma_extern||o.email_sofer) : o.email_sofer) || '—';
       var route = (o.loc_incarcare || '—') + ' → ' + (o.loc_descarcare || '—');
       var dt = o.done_at ? String(o.done_at).slice(0,10) : '—';
-      var price = (o.pret != null && o.pret !== '') ? Number(o.pret).toFixed(2) + ' EUR' : '—';
+      var price = (o.pret != null && o.pret !== '') ? Number(o.pret).toFixed(2) + ' ' + (o.valuta || 'EUR') : '—';
       var km = (o.km != null && o.km !== '') ? Number(o.km) + ' km' : '—';
       return '<tr>'
         + '<td style="padding:8px 10px;"><b>' + _cpEsc(String(o.id)) + '</b></td>'
@@ -99,11 +99,14 @@ function _odRenderBand(items){
   var ym = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0');
   var total = items.length;
   var thisMonth = items.filter(function(o){ return o.done_at && String(o.done_at).slice(0,7) === ym; }).length;
-  var sum = items.reduce(function(s,o){ return s + (Number(o.pret)||0); }, 0);
+  // Összeg pénznemenként (EUR és RON nem adódik össze).
+  var by = {};
+  items.forEach(function(o){ var k = o.valuta || 'EUR'; by[k] = (by[k]||0) + (Number(o.pret)||0); });
+  var sumTxt = Object.keys(by).map(function(k){ return Math.round(by[k]) + ' ' + k; }).join(' + ') || '0 EUR';
   el.innerHTML = vsMetricBand([
     { l: t('od.kpiTotal'),     v: total,            sub: 'Finalizat' },
     { l: t('od.kpiThisMonth'), v: thisMonth,        sub: ym },
-    { l: t('od.kpiSum'),       v: Math.round(sum) + ' EUR', sub: '' }
+    { l: t('od.kpiSum'),       v: sumTxt, sub: '' }
   ]);
 }
 
@@ -111,7 +114,7 @@ function _odRenderBand(items){
 function exportOrdersDoneCsv(){
   var items = _odCache || [];
   if(!items.length){ if(typeof toast==='function') toast(t('od.empty'),'err'); return; }
-  var head = ['ID','Client','Incarcare','Descarcare','Sofer','Km','Pret_EUR','Data'];
+  var head = ['ID','Client','Incarcare','Descarcare','Sofer','Km','Pret','Valuta','Data'];
   var lines = [head.join(';')];
   items.forEach(function(o){
     var drv = o.nume_sofer || (o.sofer_type==='Extern' ? (o.firma_extern||o.email_sofer) : o.email_sofer) || '';
@@ -123,6 +126,7 @@ function exportOrdersDoneCsv(){
       drv,
       (o.km != null ? o.km : ''),
       (o.pret != null ? o.pret : ''),
+      o.valuta || 'EUR',
       o.done_at ? String(o.done_at).slice(0,10) : ''
     ].map(function(v){
       var s = String(v==null?'':v);

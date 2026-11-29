@@ -117,7 +117,8 @@ function buildInvoiceFromOrder(order, client, cfg) {
   return {
     serie: cfg.series[0] || '',
     seriesOptions: cfg.series,
-    currency: cfg.currency,
+    // A fuvar saját pénzneme (orders.valuta) az alap; ha nincs, a számlázó-beállítás.
+    currency: (order.valuta && /^[A-Z]{3}$/.test(String(order.valuta))) ? String(order.valuta) : cfg.currency,
     type: 'Factura',
     issueDate: ymd(issue),
     dueDate: due ? ymd(due) : '',

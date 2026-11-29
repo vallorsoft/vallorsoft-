@@ -14,7 +14,7 @@ const audit = require('../lib/audit');
 const { calculate, computeFreightRevenue } = require('../lib/calcEngine');
 const { featureEnabled } = require('../lib/featureEnabled');
 const { computeOrderToll } = require('../lib/orderToll');
-const { fetchBnrEurRon } = (() => { try { return require('../services/bnr'); } catch { return { fetchBnrEurRon: async () => null }; } })();
+const { fetchBnrEurRon, getRateFor } = (() => { try { return require('../services/bnr'); } catch { return { fetchBnrEurRon: async () => null, getRateFor: async () => null }; } })();
 
 const handlers = {};
 
@@ -522,6 +522,7 @@ async function _loadOrdersForCalc(cid, ids) {
             to_char(data_descarcare, 'YYYY-MM-DD') AS data_descarcare,
             pret, km, email_sofer, rendszam_camion, rendszam_remorca, status, sofer_type,
             (to_jsonb(o) ->> 'fuvar_no') AS fuvar_no,
+            COALESCE(to_jsonb(o) ->> 'valuta', 'EUR') AS valuta,
             (to_jsonb(o) ->> 'toll_cost') AS toll_cost,
             (to_jsonb(o) -> 'route_geo' ->> 'km') AS route_km,
             (to_jsonb(o) ->> 'carrier_cost') AS carrier_cost
@@ -542,8 +543,10 @@ function _orderView(ord) {
     loc_incarcare: ord.loc_incarcare, loc_descarcare: ord.loc_descarcare,
     data_incarcare: ord.data_incarcare, data_descarcare: ord.data_descarcare,
     km: orderKm || routeKm, km_source: orderKm ? 'order' : (routeKm ? 'route' : null),
-    // A fuvar ára NETTÓ EUR (a teljes rendszerben így tároljuk).
+    // A fuvar ára nettó, a saját pénznemében (orders.valuta, alap EUR) —
+    // a _prefillCore EUR-ra váltja, ha más a pénznem.
     pret: ord.pret != null && Number(ord.pret) > 0 ? Number(ord.pret) : null,
+    valuta: String(ord.valuta || 'EUR').toUpperCase(),
     toll_cost_eur: ord.toll_cost != null && Number(ord.toll_cost) > 0 ? Number(ord.toll_cost) : null,
     // Extern (alvállalkozós) fuvar — a saját jármű-költség nem releváns.
     is_extern: ord.status === 'Extern' || ord.sofer_type === 'Extern',
@@ -597,6 +600,26 @@ async function _prefillCore(cid, ids) {
     pushU(trucks, tr); pushU(trailers, tl); pushU(drivers, dr);
   }
 
+  // Nem-EUR fuvar-ár → EUR (BNR): RON-nál a cég/BNR EUR-árfolyammal, más
+  // pénznemnél a BNR adott napi árfolyamán át RON-ra, majd EUR-ra. Az eredeti
+  // érték a pret_orig-ban marad. Átváltás nélkül (nincs árfolyam) az ár nem
+  // kerül a bevételbe (missing_price), hogy ne számoljunk hamis EUR-t.
+  const activeTrucks = await _activeTrucks(cid);
+  const bnrEur = await _bnr(cid);
+  for (const o of orders) {
+    if (o.pret == null || o.valuta === 'EUR') continue;
+    o.pret_orig = o.pret;
+    let ronPerUnit = null;
+    if (o.valuta === 'RON') ronPerUnit = 1;
+    else {
+      try {
+        const r = await getRateFor(o.valuta, o.data_incarcare || o.data_descarcare);
+        if (r && r.rate) ronPerUnit = Number(r.rate);
+      } catch (_) { /* best-effort */ }
+    }
+    o.pret = (ronPerUnit && bnrEur) ? Math.round((o.pret * ronPerUnit / bnrEur) * 100) / 100 : null;
+  }
+
   const starts = orders.map(o => o.data_incarcare || o.data_descarcare).filter(Boolean).sort();
   const ends = orders.map(o => o.data_descarcare || o.data_incarcare).filter(Boolean).sort();
   const periodFrom = starts[0] || null;
@@ -619,8 +642,8 @@ async function _prefillCore(cid, ids) {
     trip_days: _daysBetween(periodFrom, periodTo),
     truck: trucks[0] || null, trailer: trailers[0] || null, driver: drivers[0] || null,
     trucks, trailers, drivers,
-    active_trucks: await _activeTrucks(cid),
-    bnr_eur_lei: await _bnr(cid),
+    active_trucks: activeTrucks,
+    bnr_eur_lei: bnrEur,
     fuel_price_gross: await _avgFuelPriceRon(cid), // RON/l bruttó javaslat vagy null
   };
 }

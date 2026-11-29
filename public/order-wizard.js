@@ -359,7 +359,7 @@
       txt = t4.join(' · ');
     } else if (n === 5) {
       var t5 = [];
-      if (v.pret) t5.push(v.pret);
+      if (v.pret) t5.push(esc(v.pret + ' ' + (v.valuta || 'EUR')));
       if (v.km) t5.push(v.km + ' km');
       if (v.uit) t5.push('UIT ' + esc(((window.UitFmt && window.UitFmt.format) ? window.UitFmt.format(v.uit) : v.uit)));
       txt = t5.length ? t5.join(' · ') : esc(T('oc.empty', '(üres)'));
@@ -803,7 +803,7 @@
           ) +
 
           _sec('5', T('oc.step5Title', 'Ár, távolság és UIT'),
-            '<div class="ocr-row"><b>' + esc(T('form.price', 'Ár')) + ':</b> ' + (v.pret ? esc(v.pret) : '—') + '</div>' +
+            '<div class="ocr-row"><b>' + esc(T('form.price', 'Ár')) + ':</b> ' + (v.pret ? esc(v.pret + ' ' + (v.valuta || 'EUR')) : '—') + '</div>' +
             '<div class="ocr-row"><b>' + esc(T('form.km', 'Távolság')) + ':</b> ' + (v.km ? esc(v.km) + ' km' : '—') + '</div>' +
             _legsBreakdownHtml() +
             '<div class="ocr-row"><b>' + esc(T('form.uit', 'UIT-kód')) + ':</b> ' +
@@ -851,6 +851,7 @@
       ref: _v('oRef'),
       series_prefix: seriesPrefix,
       pret: _v('oPret'),
+      valuta: _v('oValuta') || 'EUR',
       km: _v('oKm'),
       uit: _v('oUit'),
       suly_kg: _v('oSuly'),
