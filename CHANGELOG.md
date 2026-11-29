@@ -14,6 +14,12 @@
 
 ---
 
+## 2026-11-29 — 💱 Fuvar-ár pénzneme: alap EUR, választható (EUR → RON → többi) (PR #687)
+- **Új:** `orders.valuta` (`db/order-price-currency.sql`, alap `EUR`); közös segéd `lib/orderCurrency.js` + kliens `vsOrderCur`/`vsFmtPrice` (`console-shared.js`). Sorrend: EUR (alap) → RON → HUF/USD/GBP/CHF/PLN/CZK/BGN.
+- **Fuvar-kiírás + szerkesztő:** pénznem-választó az ár mellett; wizard összegző + ellenőrző lap. **Kiolvasás** (megbízás-scan, e-mail/portál jóváhagyás), **AI-chat**, **CSV-import** (külön oszlop vagy az ár-cellából), **sablon**, **ajánlat → fuvar** mind átviszi.
+- **Megjelenítés:** fuvarlista, nyomtatás, tömeges szerkesztés (pénznemenkénti összeg), fizetés-ablak, adatlapok, teljesített fuvarok (+CSV), ügyfél-portál, fuvar-e-mail; számla-ablak alapja a fuvar pénzneme.
+- **Statisztika:** a bevétel/beszedett/kintlévőség a RON-os fuvart a cég `eur_ron_rate`-jével (alap 5,0) EUR-ba váltja (`PRET_EUR`/`PAID_EUR` a `statisticsHandlers.js`-ben); a költség-kalkulátor BNR-en vált. Teszt: `tests/unit/orderCurrency.test.js`.
+
 ## 2026-11-25 — 📄 Megbízás-kiolvasás: dátum nem kerül a címbe + ismételt cím nem új felrakó (PR #685)
 - **Dátum:** a címből kikerül minden dátum (napnévvel — „Joi, 27 noiembrie 2026" —, szöveges hónappal, év nélkül „28.11.", tartománnyal „28-29.11.2026"), és beolvasódik a ponthoz. Új formák: „Nov 27, 2026", év nélküli „28.11." (a megbízás évével), tartománynál a kezdő nap. Az „1 Decembrie" / „1 Mai" utcanév nem dátum.
 - **Ismétlődő cím:** ugyanaz a cím (pl. a megbízás végi összesítőben újra leírva) nem lesz második felrakó / lerakó — összevonódik. Külön pont marad, ha más a dátum / óra, más a cég, vagy a cím más rakodóhelyet jelöl (rampa / hala / kapu / raktár / dock …).
