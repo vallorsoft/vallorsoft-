@@ -31,7 +31,7 @@ function _num(x) { if (x === '' || x == null) return null; const n = Number(x); 
 async function _buildFromOrder(cid, orderId) {
   const r = await pool.query(
     `SELECT id, client, client_id, load_type, suly_kg, hossz_cm, szel_cm, mag_cm,
-            pret, km, rendszam_camion, rendszam_remorca,
+            pret, COALESCE(to_jsonb(orders) ->> 'valuta', 'EUR') AS valuta, km, rendszam_camion, rendszam_remorca,
             loc_incarcare, loc_descarcare, firma_incarcare, firma_descarcare
        FROM orders WHERE id = $1 AND company_id = $2`, [orderId, cid]);
   if (!r.rows.length) return null;
@@ -63,6 +63,7 @@ async function _buildFromOrder(cid, orderId) {
     suly_kg: _num(o.suly_kg),
     hossz_cm: _num(o.hossz_cm), szel_cm: _num(o.szel_cm), mag_cm: _num(o.mag_cm),
     pret: _num(o.pret),
+    valuta: o.valuta || 'EUR',
     km: _num(o.km),
     rendszam_camion: o.rendszam_camion || null,
     rendszam_remorca: o.rendszam_remorca || null,
@@ -90,7 +91,7 @@ handlers.orderTemplateList = async function (req, res) {
       const f = x.fields || {};
       return { id: x.id, name: x.name, client: f.client || '', route: _routeLabel(f.stops),
                stops_count: Array.isArray(f.stops) ? f.stops.length : 0, load_type: f.load_type || null,
-               pret: f.pret, use_count: x.use_count, last_used_at: x.last_used_at };
+               pret: f.pret, valuta: f.valuta || 'EUR', use_count: x.use_count, last_used_at: x.last_used_at };
     });
     return res.json({ result: { ok: true, items } });
   } catch (err) {

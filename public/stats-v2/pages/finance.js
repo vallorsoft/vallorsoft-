@@ -171,7 +171,7 @@
         + '<td>' + $esc(o.client || '—') + '</td>'
         + '<td style="text-align:right;">' + fnum(o.pret, 0) + '</td>'
         + '<td style="text-align:right;">' + fnum(o.paid_amount, 0) + '</td>'
-        + '<td style="text-align:right;font-weight:700;color:var(--sv2-danger);">' + fnum(marad, 0) + '</td>'
+        + '<td style="text-align:right;font-weight:700;color:var(--sv2-danger);">' + fnum(marad, 0) + ' ' + $esc(o.valuta || 'EUR') + '</td>'
         + '<td>' + fdate(o.finalized_at) + '</td>'
         + '<td>' + fdate(o.esedekes) + ' ' + badge + '</td>'
         + '</tr>';
@@ -231,7 +231,7 @@
       var sev = o.lejart ? 'danger' : (o.napok > 15 ? 'warn' : 'info');
       return '<li class="sv2-todo sv2-todo-' + sev + '">'
         + '<span class="sv2-todo-ico">💸</span>'
-        + '<span class="sv2-todo-txt">' + $esc(o.client || '—') + ' — <b>' + fnum(marad, 0) + ' EUR</b>'
+        + '<span class="sv2-todo-txt">' + $esc(o.client || '—') + ' — <b>' + fnum(marad, 0) + ' ' + $esc(o.valuta || 'EUR') + '</b>'
         + ' (' + fdate(o.esedekes) + ')</span>'
         + '</li>';
     }).join('') + '</ul>';

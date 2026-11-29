@@ -4,6 +4,7 @@
 //  A handler-törzsek BÁJTRA AZONOSAK az eredetivel.
 //  Hívás: handlers.<funkcioNev>(req, res, args)
 // ============================================================
+const { normalizeOrderCurrency } = require('../lib/orderCurrency');
 const pool = require('../db');
 const { genDocId } = require('../lib/ids');
 const { nextFuvarNo, resolveOrderSeries } = require('../lib/orderNo');
@@ -226,7 +227,8 @@ handlers.comList = async function (req, res, args) {
         // NULL-t ad vissza a mezőnév helyett (NEM dob column-exists hibát).
         r = await pool.query(
           `SELECT o.id, o.fuvar_no, o.client, o.ref, o.loc_incarcare, o.loc_descarcare,
-                  o.pret, o.km, o.status, o.sofer_type, o.email_sofer, o.nume_sofer,
+                  o.pret, COALESCE(to_jsonb(o) ->> 'valuta', 'EUR') AS valuta,
+                  o.km, o.status, o.sofer_type, o.email_sofer, o.nume_sofer,
                   o.firma_extern, o.telefon_extern, o.rendszam_camion, o.rendszam_remorca,
                   o.load_type, o.hossz_cm, o.szel_cm, o.mag_cm,
                   (o.route_geo->>'km')::int AS route_km, o.payment_status, o.paid_amount,
@@ -621,6 +623,7 @@ handlers.comCreate = async function (req, res, args) {
       const client = String(o.client || '').trim();
       const ref = String(o.ref || '').trim();
       const pret = Number(o.pret || 0);
+      const valuta = normalizeOrderCurrency(o.valuta);   // alap EUR
       const km = Number(o.km || 0);
       const loc_incarcare = String(o.loc_incarcare || '').trim();
       const loc_descarcare = String(o.loc_descarcare || '').trim();
@@ -720,6 +723,13 @@ handlers.comCreate = async function (req, res, args) {
         await orderStops.replaceStopsForOrder(pool, id, company_id, norm);
       } catch (e) { console.error('order-stops beszúrás hiba (fuvar mentve, de stopok nem):', e); }
 
+      // Ár pénzneme (orders.valuta) — az oszlop alapértéke EUR, csak eltérésnél írunk.
+      if (valuta !== 'EUR') {
+        try {
+          await pool.query('UPDATE orders SET valuta=$1 WHERE id=$2 AND company_id=$3', [valuta, id, company_id]);
+        } catch (e) { console.error('valuta mentés hiba (fuvar mentve):', e.message); }
+      }
+
       // Ügyfél-kötés (orders.client_id): a kiválasztott / ANAF-ból felvett ügyfél.
       // Csak a SAJÁT cég ügyfele köthető (tulajdon-ellenőrzés). Best-effort.
       const clientIdIn = parseInt(o.client_id, 10);
@@ -798,6 +808,7 @@ handlers.bulkCreateOrders = async function (req, res, args) {
         const client = String(o.client || '').trim();
         const ref = String(o.ref || '').trim();
         const pret = Number(o.pret || 0) || 0;
+        const valuta = normalizeOrderCurrency(o.valuta);   // alap EUR
         const km = Number(o.km || 0) || 0;
         const loc_incarcare = String(o.loc_incarcare || '').trim();
         const loc_descarcare = String(o.loc_descarcare || '').trim();
@@ -862,6 +873,10 @@ handlers.bulkCreateOrders = async function (req, res, args) {
            firma_extern, telefon_extern, external_driver_id,
            rendszam_camion, rendszam_remorca, status, cid, suly_kg, load_type,
            hossz_cm, szel_cm, mag_cm, import_extra ? JSON.stringify(import_extra) : null, fuvar_no]);
+        if (valuta !== 'EUR') {
+          try { await pool.query('UPDATE orders SET valuta=$1 WHERE id=$2 AND company_id=$3', [valuta, id, cid]); }
+          catch (e) { console.error('valuta import hiba (a sor mentve):', e.message); }
+        }
         // Import-út: stopok a top-szintű mezőkből (a CSV oszlop-párosító
         // egyelőre nem tud több felrakó/lerakó pontot). Best-effort.
         try {
@@ -923,6 +938,7 @@ handlers.comUpdate = async function (req, res, args) {
       if (o.data_incarcare !== undefined) { updates.push(`data_incarcare = $${i++}`); values.push(o.data_incarcare || null); }
       if (o.data_descarcare !== undefined) { updates.push(`data_descarcare = $${i++}`); values.push(o.data_descarcare || null); }
       if (o.pret !== undefined) { updates.push(`pret = $${i++}`); values.push(Number(o.pret || 0)); }
+      if (o.valuta !== undefined) { updates.push(`valuta = $${i++}`); values.push(normalizeOrderCurrency(o.valuta)); }
       if (o.km !== undefined) { updates.push(`km = $${i++}`); values.push(Number(o.km || 0)); }
       if (o.status !== undefined) {
         if (!['Disponibil','Alocat','Extern','In Curs','Finalizat','Anulat','Parkolt','Raktarban'].includes(o.status)) {

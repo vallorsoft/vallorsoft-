@@ -446,7 +446,7 @@
           + '<td>' + esc(o.client || '—') + '</td>'
           + '<td style="text-align:right;">' + stNum(o.pret, 0) + '</td>'
           + '<td style="text-align:right;">' + stNum(o.paid_amount, 0) + '</td>'
-          + '<td style="text-align:right;font-weight:700;color:var(--status-danger);">' + stNum(marad, 0) + '</td>'
+          + '<td style="text-align:right;font-weight:700;color:var(--status-danger);">' + stNum(marad, 0) + ' ' + esc(o.valuta || 'EUR') + '</td>'
           + '<td>' + stDate(o.finalized_at) + '</td>'
           + '<td style="text-align:center;">' + stDate(o.esedekes)
           + (o.lejart ? ' <span class="badge err">' + t('st.fin.overdue') + '</span>' : ' <span class="badge warn">' + t('st.fin.days', { n: stNum(o.napok, 0) }) + '</span>') + '</td>'

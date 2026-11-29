@@ -142,7 +142,7 @@ router.get('/api/portal/orders', requireClient, async (req, res) => {
     const r = await pool.query(
       `SELECT o.id, o.ref, o.loc_incarcare, o.loc_descarcare, o.data_incarcare, o.data_descarcare,
               o.status, o.rendszam_camion, o.tracking_token, o.load_type, o.suly_kg,
-              o.hossz_cm, o.szel_cm, o.mag_cm, o.pret, o.payment_status, o.paid_amount,
+              o.hossz_cm, o.szel_cm, o.mag_cm, o.pret, COALESCE(o.valuta, 'EUR') AS valuta, o.payment_status, o.paid_amount,
               o.created_at,
               (o.route_geo->>'km')::int AS route_km
        FROM orders o

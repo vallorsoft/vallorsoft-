@@ -72,6 +72,15 @@ const FUV_FROM = `
 `;
 
 // ── Saját jogosultságaim (kliens-oldali fül-elrejtéshez) ─────
+
+// Fuvar-ár EUR-ban (orders.valuta, alap EUR): a RON-os fuvar a cég EUR/RON
+// árfolyamával (companies.eur_ron_rate, alap 5.0) számít a bevétel / kintlévőség
+// összegekbe; az egyéb (ritka) pénznem átváltás nélkül marad. Az `a` a tábla
+// aliasa ('o') vagy alias nélküli lekérdezésnél 'orders'.
+const _FX = (a) => `(CASE WHEN COALESCE(${a}.valuta,'EUR')='RON' THEN 1.0/COALESCE(NULLIF((SELECT cx.eur_ron_rate FROM companies cx WHERE cx.id=${a}.company_id),0),5.0) ELSE 1 END)`;
+const PRET_EUR = (a) => `(${a}.pret*${_FX(a)})`;
+const PAID_EUR = (a) => `(COALESCE(${a}.paid_amount,0)*${_FX(a)})`;
+
 handlers.getMyStatsPermissions = async function (req, res, args) {
   try {
     if (!_isAdminOrManager(req)) return _deny(res);
@@ -195,14 +204,14 @@ handlers.getStatsOverview = async function (req, res, args) {
       `SELECT COUNT(*) FILTER (WHERE status='Finalizat' AND finalized_at >= $2 AND finalized_at < $3)::int AS lezart,
               COUNT(*) FILTER (WHERE created_at >= $2 AND created_at < $3)::int AS osszes,
               COUNT(*) FILTER (WHERE status='Anulat' AND created_at >= $2 AND created_at < $3)::int AS torolt,
-              COALESCE(SUM(pret) FILTER (WHERE status='Finalizat' AND finalized_at >= $2 AND finalized_at < $3),0)::numeric AS bevetel,
+              COALESCE(SUM(${PRET_EUR('orders')}) FILTER (WHERE status='Finalizat' AND finalized_at >= $2 AND finalized_at < $3),0)::numeric AS bevetel,
               COALESCE(SUM(km)   FILTER (WHERE status='Finalizat' AND finalized_at >= $2 AND finalized_at < $3),0)::numeric AS km
        FROM orders WHERE company_id = $1`, P
     );
 
     // Havi bevétel idősor (Finalizat, finalized_at szerint)
     const bevR = await pool.query(
-      `SELECT TO_CHAR(finalized_at,'YYYY-MM') AS ho, SUM(pret)::numeric AS osszeg
+      `SELECT TO_CHAR(finalized_at,'YYYY-MM') AS ho, SUM(${PRET_EUR('orders')})::numeric AS osszeg
        FROM orders
        WHERE company_id=$1 AND status='Finalizat' AND finalized_at >= $2 AND finalized_at < $3
        GROUP BY ho ORDER BY ho`, P
@@ -254,8 +263,8 @@ handlers.getStatsOverview = async function (req, res, args) {
     // Top útvonalak (lezárt fuvarok felrakó → lerakó párjai)
     const utvR = await pool.query(
       `SELECT loc_incarcare, loc_descarcare, COUNT(*)::int AS db,
-              COALESCE(AVG(pret),0)::numeric AS atlag_ar,
-              COALESCE(SUM(pret),0)::numeric AS bevetel,
+              COALESCE(AVG(${PRET_EUR('orders')}),0)::numeric AS atlag_ar,
+              COALESCE(SUM(${PRET_EUR('orders')}),0)::numeric AS bevetel,
               COALESCE(AVG(km),0)::numeric AS atlag_km
        FROM orders
        WHERE company_id=$1 AND status='Finalizat' AND finalized_at >= $2 AND finalized_at < $3
@@ -292,8 +301,8 @@ handlers.getStatsOverview = async function (req, res, args) {
     let finance = null;
     if (await _canSeeFinance(req)) {
       const finR = await pool.query(
-        `SELECT COALESCE(SUM(LEAST(paid_amount, pret)),0)::numeric AS beszedett,
-                COALESCE(SUM(GREATEST(pret - paid_amount, 0)),0)::numeric AS kintlevo,
+        `SELECT COALESCE(SUM(LEAST(${PAID_EUR('orders')}, ${PRET_EUR('orders')})),0)::numeric AS beszedett,
+                COALESCE(SUM(GREATEST(${PRET_EUR('orders')} - ${PAID_EUR('orders')}, 0)),0)::numeric AS kintlevo,
                 COUNT(*) FILTER (WHERE payment_status <> 'paid' AND pret > 0)::int AS kintlevo_db
          FROM orders
          WHERE company_id=$1 AND status='Finalizat' AND finalized_at >= $2 AND finalized_at < $3`, P
@@ -303,7 +312,7 @@ handlers.getStatsOverview = async function (req, res, args) {
       // Riasztás: LEJÁRT kintlévőség — az ügyfél fizetési határideje szerint
       // (clients.payment_term_days, alapért. 30 nap); időszaktól független pillanatkép
       const odR = await pool.query(
-        `SELECT COUNT(*)::int AS db, COALESCE(SUM(GREATEST(o.pret-o.paid_amount,0)),0)::numeric AS osszeg
+        `SELECT COUNT(*)::int AS db, COALESCE(SUM(GREATEST(${PRET_EUR('o')}-${PAID_EUR('o')},0)),0)::numeric AS osszeg
          FROM orders o LEFT JOIN clients c ON c.id = o.client_id
          WHERE o.company_id=$1 AND o.status='Finalizat' AND o.payment_status <> 'paid'
            AND o.pret > 0
@@ -384,8 +393,8 @@ handlers.getFinanceStats = async function (req, res, args) {
     // Havi: kiszámlázható bevétel (Finalizat) + ténylegesen beszedett (paid_at hónapja)
     const haviR = await pool.query(
       `SELECT TO_CHAR(finalized_at,'YYYY-MM') AS ho,
-              SUM(pret)::numeric AS bevetel,
-              SUM(LEAST(paid_amount, pret))::numeric AS beszedett
+              SUM(${PRET_EUR('orders')})::numeric AS bevetel,
+              SUM(LEAST(${PAID_EUR('orders')}, ${PRET_EUR('orders')}))::numeric AS beszedett
        FROM orders
        WHERE company_id=$1 AND status='Finalizat' AND finalized_at >= $2 AND finalized_at < $3
        GROUP BY ho ORDER BY ho`, P
@@ -393,9 +402,9 @@ handlers.getFinanceStats = async function (req, res, args) {
 
     // Kintlévőség-öregedés (a finalizálás óta eltelt napok szerint)
     const agingR = await pool.query(
-      `SELECT COALESCE(SUM(GREATEST(pret-paid_amount,0)) FILTER (WHERE finalized_at >= NOW() - INTERVAL '30 days'),0)::numeric AS d0_30,
-              COALESCE(SUM(GREATEST(pret-paid_amount,0)) FILTER (WHERE finalized_at < NOW() - INTERVAL '30 days' AND finalized_at >= NOW() - INTERVAL '60 days'),0)::numeric AS d31_60,
-              COALESCE(SUM(GREATEST(pret-paid_amount,0)) FILTER (WHERE finalized_at < NOW() - INTERVAL '60 days'),0)::numeric AS d60p
+      `SELECT COALESCE(SUM(GREATEST(${PRET_EUR('orders')}-${PAID_EUR('orders')},0)) FILTER (WHERE finalized_at >= NOW() - INTERVAL '30 days'),0)::numeric AS d0_30,
+              COALESCE(SUM(GREATEST(${PRET_EUR('orders')}-${PAID_EUR('orders')},0)) FILTER (WHERE finalized_at < NOW() - INTERVAL '30 days' AND finalized_at >= NOW() - INTERVAL '60 days'),0)::numeric AS d31_60,
+              COALESCE(SUM(GREATEST(${PRET_EUR('orders')}-${PAID_EUR('orders')},0)) FILTER (WHERE finalized_at < NOW() - INTERVAL '60 days'),0)::numeric AS d60p
        FROM orders
        WHERE company_id=$1 AND status='Finalizat' AND payment_status <> 'paid' AND pret > 0`,
       [cid]
@@ -404,7 +413,7 @@ handlers.getFinanceStats = async function (req, res, args) {
     // Kintlévő fuvarok listája (legrégebbi elöl) — esedékesség az ügyfél
     // fizetési határidejéből (clients.payment_term_days, alapért. 30 nap)
     const listR = await pool.query(
-      `SELECT o.id, COALESCE(c.denumire, o.client) AS client, o.pret, o.paid_amount,
+      `SELECT o.id, COALESCE(c.denumire, o.client) AS client, o.pret, o.paid_amount, COALESCE(o.valuta,'EUR') AS valuta,
               o.payment_status, o.finalized_at,
               EXTRACT(DAY FROM NOW() - o.finalized_at)::int AS napok,
               (o.finalized_at + COALESCE(c.payment_term_days, 30) * INTERVAL '1 day')::date AS esedekes,
@@ -417,7 +426,7 @@ handlers.getFinanceStats = async function (req, res, args) {
 
     // Mutatók: ár/km + átlagos fizetési idő (finalizálás → utolsó fizetés)
     const mutR = await pool.query(
-      `SELECT COALESCE(SUM(pret),0)::numeric AS bevetel,
+      `SELECT COALESCE(SUM(${PRET_EUR('orders')}),0)::numeric AS bevetel,
               COALESCE(SUM(km),0)::numeric AS km,
               AVG(EXTRACT(DAY FROM paid_at - finalized_at)) FILTER (WHERE payment_status='paid' AND paid_at IS NOT NULL) AS atlag_fizetesi_nap
        FROM orders
@@ -457,7 +466,7 @@ handlers.getOrderProfit = async function (req, res, args) {
     const { from, to } = _range(args);
 
     const r = await pool.query(
-      `SELECT o.id, COALESCE(c.denumire, o.client) AS client, o.pret, o.km, o.toll_cost, o.carrier_cost, o.sofer_type, o.finalized_at,
+      `SELECT o.id, COALESCE(c.denumire, o.client) AS client, ${PRET_EUR('o')} AS pret, COALESCE(o.valuta,'EUR') AS valuta, o.pret AS pret_orig, o.km, o.toll_cost, o.carrier_cost, o.sofer_type, o.finalized_at,
               COALESCE(SUM(fl.ktg / NULLIF(fl.cnt, 0)), 0)::numeric AS koltseg_ron
        FROM orders o
        LEFT JOIN clients c ON c.id = o.client_id
@@ -474,7 +483,7 @@ handlers.getOrderProfit = async function (req, res, args) {
        ) fl ON true
        WHERE o.company_id = $1 AND o.status = 'Finalizat'
          AND o.finalized_at >= $2 AND o.finalized_at < $3
-       GROUP BY o.id, c.denumire, o.client, o.pret, o.km, o.toll_cost, o.carrier_cost, o.sofer_type, o.finalized_at
+       GROUP BY o.id, c.denumire, o.client, o.pret, o.valuta, o.km, o.toll_cost, o.carrier_cost, o.sofer_type, o.finalized_at
        ORDER BY o.finalized_at DESC LIMIT 100`,
       [cid, from, to]
     );
@@ -733,7 +742,7 @@ handlers.getDriverStats = async function (req, res, args) {
       `SELECT LOWER(email_sofer) AS email, MAX(nume_sofer) AS nume,
               COUNT(*)::int AS fuvarok,
               COUNT(*) FILTER (WHERE status='Finalizat')::int AS lezart,
-              COALESCE(SUM(pret) FILTER (WHERE status='Finalizat'),0)::numeric AS bevetel,
+              COALESCE(SUM(${PRET_EUR('orders')}) FILTER (WHERE status='Finalizat'),0)::numeric AS bevetel,
               COALESCE(SUM(km),0)::numeric AS km
        FROM orders
        WHERE company_id=$1 AND email_sofer IS NOT NULL AND email_sofer <> ''
@@ -810,7 +819,7 @@ handlers.getVehicleStats = async function (req, res, args) {
       `SELECT UPPER(rendszam_camion) AS rendszam,
               COUNT(*)::int AS fuvarok,
               COUNT(*) FILTER (WHERE status='Finalizat')::int AS lezart,
-              COALESCE(SUM(pret) FILTER (WHERE status='Finalizat'),0)::numeric AS bevetel,
+              COALESCE(SUM(${PRET_EUR('orders')}) FILTER (WHERE status='Finalizat'),0)::numeric AS bevetel,
               COALESCE(SUM(km),0)::numeric AS km
        FROM orders
        WHERE company_id=$1 AND rendszam_camion IS NOT NULL AND rendszam_camion <> ''
@@ -905,9 +914,9 @@ handlers.getClientStats = async function (req, res, args) {
               MAX(c.cui_cif) AS cui_cif, MAX(c.anaf_status) AS anaf_status,
               COUNT(*)::int AS fuvarok,
               COUNT(*) FILTER (WHERE o.status='Finalizat')::int AS lezart,
-              COALESCE(SUM(o.pret) FILTER (WHERE o.status='Finalizat'),0)::numeric AS bevetel,
+              COALESCE(SUM(${PRET_EUR('o')}) FILTER (WHERE o.status='Finalizat'),0)::numeric AS bevetel,
               COALESCE(SUM(o.km),0)::numeric AS km,
-              COALESCE(SUM(GREATEST(o.pret - o.paid_amount,0)) FILTER (WHERE o.status='Finalizat' AND o.payment_status <> 'paid'),0)::numeric AS kintlevo,
+              COALESCE(SUM(GREATEST(${PRET_EUR('o')} - ${PAID_EUR('o')},0)) FILTER (WHERE o.status='Finalizat' AND o.payment_status <> 'paid'),0)::numeric AS kintlevo,
               AVG(EXTRACT(DAY FROM o.paid_at - o.finalized_at)) FILTER (WHERE o.payment_status='paid' AND o.paid_at IS NOT NULL) AS atlag_fizetesi_nap
        FROM orders o LEFT JOIN clients c ON c.id = o.client_id
        WHERE o.company_id=$1 AND o.created_at >= $2 AND o.created_at < $3

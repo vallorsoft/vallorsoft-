@@ -84,7 +84,7 @@ function _orderFields(o) {
     ['client', 'Client', o.client || ''],
     ['route', 'Rută', route],
     ['ref', 'Referință', o.ref || ''],
-    ['pret', 'Preț', o.pret != null && o.pret !== '' ? String(o.pret) : ''],
+    ['pret', 'Preț', o.pret != null && o.pret !== '' ? String(o.pret) + ' ' + (o.valuta || 'EUR') : ''],
     ['km', 'Km', o.km != null && o.km !== '' ? String(o.km) : ''],
     ['status', 'Status', o.status || ''],
     ['cap', 'Cap tractor', o.rendszam_camion || ''],
@@ -98,7 +98,7 @@ function _orderFields(o) {
 
 async function _loadOrder(cid, orderId) {
   var r = await pool.query(
-    `SELECT o.id, o.client, o.ref, o.loc_incarcare, o.loc_descarcare, o.pret, o.km, o.status,
+    `SELECT o.id, o.client, o.ref, o.loc_incarcare, o.loc_descarcare, o.pret, COALESCE(o.valuta, 'EUR') AS valuta, o.km, o.status,
             o.rendszam_camion, o.rendszam_remorca, o.nume_sofer, o.email_sofer, o.firma_extern, o.load_type,
             cl.email AS client_email
      FROM orders o

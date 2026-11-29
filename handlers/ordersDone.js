@@ -40,7 +40,7 @@ handlers.getFinishedOrders = async function (req, res, args) {
 
     const { rows } = await pool.query(
       `SELECT o.id, o.client, o.ref, o.loc_incarcare, o.loc_descarcare,
-              o.pret, o.km, o.sofer_type, o.nume_sofer, o.email_sofer, o.firma_extern,
+              o.pret, COALESCE(o.valuta, 'EUR') AS valuta, o.km, o.sofer_type, o.nume_sofer, o.email_sofer, o.firma_extern,
               o.rendszam_camion, o.payment_status,
               COALESCE(o.finalized_at, o.created_at) AS done_at
          FROM orders o

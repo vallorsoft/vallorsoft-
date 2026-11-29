@@ -314,7 +314,8 @@ handlers.getClientProfile = async function (req, res, args) {
 
     // 2) Az ügyfél fuvarjai — company_id ÉS client_id szerint, utolsó ~50
     const ordR = await pool.query(
-      `SELECT id, loc_incarcare, loc_descarcare, pret, km, status, created_at
+      `SELECT id, loc_incarcare, loc_descarcare, pret,
+              COALESCE(to_jsonb(orders) ->> 'valuta', 'EUR') AS valuta, km, status, created_at
        FROM orders
        WHERE company_id = $1 AND client_id = $2
        ORDER BY created_at DESC LIMIT 50`,

@@ -322,7 +322,7 @@
       [_t('ed.o.from', 'Încărcare'), o.loc_incarcare],
       [_t('ed.o.to', 'Descărcare'), o.loc_descarcare],
       ['Km', o.km],
-      [_t('ed.o.price', 'Preț'), o.pret != null ? n2(o.pret, 2) + ' EUR' : null],
+      [_t('ed.o.price', 'Preț'), o.pret != null ? n2(o.pret, 2) + ' ' + (o.valuta || 'EUR') : null],
       [_t('col.driver', 'Șofer'), o.nume_sofer || o.email_sofer || o.firma_extern],
       [_t('ed.o.truck', 'Camion'), o.rendszam_camion],
       [_t('ed.o.trailer', 'Remorcă'), o.rendszam_remorca],
@@ -401,7 +401,7 @@
     var o = T._data.order || {};
     var inv = (T._data.invoices || []);
     var band = '<div class="glass-soft" style="display:flex;gap:18px;flex-wrap:wrap;padding:12px 16px;border-radius:12px;margin-bottom:14px;">'
-      + '<div><div class="text-muted" style="font-size:12px;">' + _t('ed.o.price', 'Preț') + '</div><div style="font-size:20px;font-weight:700;color:var(--text-primary);">' + n2(o.pret, 2) + ' EUR</div></div>'
+      + '<div><div class="text-muted" style="font-size:12px;">' + _t('ed.o.price', 'Preț') + '</div><div style="font-size:20px;font-weight:700;color:var(--text-primary);">' + n2(o.pret, 2) + ' ' + _esc(o.valuta || 'EUR') + '</div></div>'
       + '<div><div class="text-muted" style="font-size:12px;">' + _t('ed.o.toll', 'Taxă drum') + '</div><div style="font-size:20px;font-weight:700;color:var(--text-primary);">' + n2(o.toll_cost, 2) + '</div></div>'
       + '<div><div class="text-muted" style="font-size:12px;">' + _t('ed.o.carrierCost', 'Cost subcontractor') + '</div><div style="font-size:20px;font-weight:700;color:var(--text-primary);">' + n2(o.carrier_cost, 2) + '</div></div>'
       + '<div><div class="text-muted" style="font-size:12px;">' + _t('ed.o.payStatus', 'Plată') + '</div><div style="font-size:20px;font-weight:700;color:var(--text-primary);">' + _esc(o.payment_status || 'unpaid') + (o.paid_amount != null ? ' (' + n2(o.paid_amount, 2) + ')' : '') + '</div></div>'
@@ -511,7 +511,7 @@
     var rows = items.map(function (o) {
       return '<tr><td><b>' + _esc(o.id) + '</b></td>'
         + '<td>' + _esc(o.loc_incarcare || '—') + ' → ' + _esc(o.loc_descarcare || '—') + '</td>'
-        + '<td style="text-align:right;">' + n2(o.pret, 2) + '</td>'
+        + '<td style="text-align:right;">' + n2(o.pret, 2) + ' ' + _esc(o.valuta || 'EUR') + '</td>'
         + '<td style="text-align:center;">' + statusBadge(o.status) + '</td>'
         + '<td>' + d2(o.created_at) + '</td></tr>';
     }).join('') || '<tr><td colspan="5" class="text-muted" style="text-align:center;padding:18px;">' + _t('ed.c.noOrders', 'Niciun transport.') + '</td></tr>';

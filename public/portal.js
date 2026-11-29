@@ -119,7 +119,7 @@
     var dims = (o.hossz_cm && o.szel_cm && o.mag_cm) ? ' · 📐 ' + o.hossz_cm + '×' + o.szel_cm + '×' + o.mag_cm : '';
     var lt = o.load_type ? '<span class="badge b-info">' + esc(o.load_type) + esc(dims) + '</span>' : '';
     var paid = (o.status === 'Finalizat' && o.payment_status !== 'paid')
-      ? '<span class="badge b-red">' + esc(t('por.unpaidBadge')) + (o.pret ? ' · ' + o.pret + ' €' : '') + '</span>' : '';
+      ? '<span class="badge b-red">' + esc(t('por.unpaidBadge')) + (o.pret ? ' · ' + esc(o.pret + ' ' + (o.valuta || 'EUR')) : '') + '</span>' : '';
     var canTrack = ['Alocat', 'In Curs'].includes(o.status) && o.rendszam_camion;
     var docs = (o.documents || []).map(function (d) {
       return '<a class="chip" href="/api/portal/document/' + d.id + '">' + (d.signed ? '✍️' : '📄') + ' ' + esc(d.name) + '</a>';

@@ -124,6 +124,7 @@ handlers.quoteToOrder = async function (req, res, args) {
       client: row.client_name || '',
       client_id: row.client_id || null,
       pret: row.price != null ? Number(row.price) : 0,
+      valuta: row.valuta || 'EUR',
       loc_incarcare: row.loc_from || '',
       loc_descarcare: row.loc_to || '',
       load_type: 'FTL', // comCreate kötelezővé teszi a típust ÚJ fuvarnál
