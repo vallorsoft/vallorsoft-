@@ -14,6 +14,9 @@
 
 ---
 
+## 2026-11-30 — 🔧 FIX: a #688 nem élesedett (CI) — háttér-feldolgozás a tesztben (PR #PRNUM)
+- A #688 minden tesztje zöld volt, de a Jest a tesztek után 1-es kóddal lépett ki: a kézi párosítás / újrafuttatás háttér-indítása (`setImmediate`) a teszt vége után futott le, és a lezárt teszt-környezetben töltötte volna be az adatbázis-modult → a Fly-deploy kimaradt. Javítás: a tanulás a handler `pool`-ját kapja (`learnManual(..., db)`), a teszt a háttér-indítást a saját idején belül megvárja. Az újrafuttatás / megnyitás / kézi párosítás most élesedik.
+
 ## 2026-11-30 — 📥 Csoportos irat-feltöltés: kézi újrafuttatás, megnyitás, kézi párosítás + tanulás; „N hiányzik" jelvény részletei (PR #688)
 - **Csoportos irat-feltöltés ablak:** minden nem párosított ÉS függő iratnál 👁 Megnyitás (közös `DocPreview`, új `docInboxGet` — párosított iratnál a fuvar iratai közé került példány), 🔄 Újrafuttatás (függőre is; azonnal fut), kézi párosítás kereshető listával (❗ = hiányzó hely, ✓ = már kitöltött hely is választható), és „🔄 Mind újrafuttatása". `docInboxRetry` `{all:true}`.
 - **Tanulás a kézi párosításból:** `lib/docInbox.js` `learnManual` — a választott fuvar jelei „jó", a rendszer eltérő tippjének jelei „rossz" súlyt kapnak, és a referencia-felirat megbízónként mentődik (`learnFromDecision`).
