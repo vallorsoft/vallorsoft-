@@ -14,7 +14,7 @@
 
 ---
 
-## 2026-11-30 — 📥 Csoportos irat-feltöltés: kézi újrafuttatás, megnyitás, kézi párosítás + tanulás; „N hiányzik" jelvény részletei (PR #PRNUM)
+## 2026-11-30 — 📥 Csoportos irat-feltöltés: kézi újrafuttatás, megnyitás, kézi párosítás + tanulás; „N hiányzik" jelvény részletei (PR #688)
 - **Csoportos irat-feltöltés ablak:** minden nem párosított ÉS függő iratnál 👁 Megnyitás (közös `DocPreview`, új `docInboxGet` — párosított iratnál a fuvar iratai közé került példány), 🔄 Újrafuttatás (függőre is; azonnal fut), kézi párosítás kereshető listával (❗ = hiányzó hely, ✓ = már kitöltött hely is választható), és „🔄 Mind újrafuttatása". `docInboxRetry` `{all:true}`.
 - **Tanulás a kézi párosításból:** `lib/docInbox.js` `learnManual` — a választott fuvar jelei „jó", a rendszer eltérő tippjének jelei „rossz" súlyt kapnak, és a referencia-felirat megbízónként mentődik (`learnFromDecision`).
 - **Menetlevél-lista „⚠️ N hiányzik" jelvény:** kattintásra kis ablak (`wbDocMissingPop`) — fuvaronként (szám, ügyfél/alvállalkozó, útvonal) pontosan melyik irat hiányzik / vár megerősítésre, a nem ide tartozó iratok, „Iratok kezelése" gomb.
