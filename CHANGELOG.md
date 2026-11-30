@@ -14,6 +14,12 @@
 
 ---
 
+## 2026-11-30 — 📥 Csoportos irat-feltöltés: kézi újrafuttatás, megnyitás, kézi párosítás + tanulás; „N hiányzik" jelvény részletei (PR #PRNUM)
+- **Csoportos irat-feltöltés ablak:** minden nem párosított ÉS függő iratnál 👁 Megnyitás (közös `DocPreview`, új `docInboxGet` — párosított iratnál a fuvar iratai közé került példány), 🔄 Újrafuttatás (függőre is; azonnal fut), kézi párosítás kereshető listával (❗ = hiányzó hely, ✓ = már kitöltött hely is választható), és „🔄 Mind újrafuttatása". `docInboxRetry` `{all:true}`.
+- **Tanulás a kézi párosításból:** `lib/docInbox.js` `learnManual` — a választott fuvar jelei „jó", a rendszer eltérő tippjének jelei „rossz" súlyt kapnak, és a referencia-felirat megbízónként mentődik (`learnFromDecision`).
+- **Menetlevél-lista „⚠️ N hiányzik" jelvény:** kattintásra kis ablak (`wbDocMissingPop`) — fuvaronként (szám, ügyfél/alvállalkozó, útvonal) pontosan melyik irat hiányzik / vár megerősítésre, a nem ide tartozó iratok, „Iratok kezelése" gomb.
+- Cache-bust `?v=20261130dib`; +2 Jest eset.
+
 ## 2026-11-29 — 💱 Fuvar-ár pénzneme: alap EUR, választható (EUR → RON → többi) (PR #687)
 - **Új:** `orders.valuta` (`db/order-price-currency.sql`, alap `EUR`); közös segéd `lib/orderCurrency.js` + kliens `vsOrderCur`/`vsFmtPrice` (`console-shared.js`). Sorrend: EUR (alap) → RON → HUF/USD/GBP/CHF/PLN/CZK/BGN.
 - **Fuvar-kiírás + szerkesztő:** pénznem-választó az ár mellett; wizard összegző + ellenőrző lap. **Kiolvasás** (megbízás-scan, e-mail/portál jóváhagyás), **AI-chat**, **CSV-import** (külön oszlop vagy az ár-cellából), **sablon**, **ajánlat → fuvar** mind átviszi.

@@ -3053,13 +3053,57 @@ function fuvAnomalyBadge(f){
 function wbDocCheckBadge(f){
   var c=f&&f.doc_check;
   if(!c||c.status==='none') return '';
-  var pill=function(txt,col,bg,tip){ return ' <span title="'+esc(tip)+'" onclick="WaybillDocs.openManage(\''+f.id+'\')" style="cursor:pointer;display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:10px;color:'+col+';background:'+bg+';white-space:nowrap;">'+txt+'</span>'; };
+  var pill=function(txt,col,bg,tip){ return ' <span title="'+esc(tip)+'" onclick="wbDocMissingPop(event,\''+f.id+'\')" style="cursor:pointer;display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:10px;color:'+col+';background:'+bg+';white-space:nowrap;">'+txt+'</span>'; };
   if(c.status==='complete') return pill('✅ '+t('wdc.badgeOk'),'#15803d','rgba(34,197,94,0.14)',t('wdc.badgeOkTip'));
   var out='';
   if(c.missing) out+=pill('⚠️ '+t('wdc.badgeMissing',{n:c.missing}),'#b45309','rgba(245,158,11,0.16)',t('wdc.badgeTip'));
   if(c.wrong) out+=pill('❌ '+t('wdc.badgeWrong',{n:c.wrong}),'#b91c1c','rgba(239,68,68,0.14)',t('wdc.badgeTip'));
   if(c.review) out+=pill('🟡 '+t('wdc.badgeReview',{n:c.review}),'#92400e','rgba(250,204,21,0.20)',t('wdc.badgeTip'));
   return out;
+}
+// Kattintásra: pontosan mi hiányzik / mi nem stimmel, fuvaronként (waybillDocCheckGet).
+function wbDocMissingPop(ev, wid){
+  if(ev){ ev.stopPropagation(); }
+  var old=document.getElementById('wbdmPop'); if(old) old.remove();
+  var pop=document.createElement('div'); pop.id='wbdmPop'; pop.className='vs-light-surface';
+  pop.style.cssText='position:fixed;z-index:9990;background:#fff;color:#0f172a;border:1.5px solid #94a3b8;border-radius:12px;box-shadow:0 18px 45px rgba(15,23,42,.28);padding:12px 14px;width:min(440px,calc(100vw - 24px));max-height:70vh;overflow:auto;font-size:13px;box-sizing:border-box;';
+  var x=ev?ev.clientX:20, y=ev?ev.clientY:20;
+  pop.style.left=Math.max(12,Math.min(x-20, window.innerWidth-452))+'px';
+  pop.style.top=Math.min(y+12, window.innerHeight-200)+'px';
+  pop.innerHTML='⏳';
+  document.body.appendChild(pop);
+  var closeFn=function(e){ if(!pop.contains(e.target)){ pop.remove(); document.removeEventListener('click',closeFn,true); } };
+  setTimeout(function(){ document.addEventListener('click',closeFn,true); },0);
+  gas('waybillDocCheckGet',[{waybill_id:wid}]).then(function(r){
+    if(!r||!r.ok){ pop.innerHTML='<div style="color:#b91c1c;">'+esc((r&&r.err)||'Eroare')+'</div>'; return; }
+    var h='<div style="font-weight:800;font-size:14px;margin-bottom:6px;">📑 '+esc((r.waybill&&r.waybill.numar_fisa)||wid)+'</div>';
+    var nMiss=0;
+    (r.orders||[]).forEach(function(o){
+      if(o.state!=='unloaded') return;
+      var bad=(o.slots||[]).filter(function(sl){ return sl.level!=='ok'; });
+      if(!bad.length) return;
+      h+='<div style="border:1.5px solid #cbd5e1;border-radius:10px;padding:8px 10px;margin-bottom:8px;">'+
+        '<div style="font-weight:800;color:#1d4ed8;">'+esc(o.fuvar_no||o.id)+'</div>'+
+        '<div style="font-size:11.5px;color:#475569;margin-bottom:4px;">'+esc((o.client||'')+(o.carrier?' · 🚚 '+o.carrier:''))+
+          (o.loc_incarcare||o.loc_descarcare?'<br>'+esc((o.loc_incarcare||'—')+' → '+(o.loc_descarcare||'—')):'')+'</div>';
+      bad.forEach(function(sl){
+        var miss=sl.level==='missing'; if(miss) nMiss++;
+        h+='<div style="font-size:12.5px;margin:2px 0;color:'+(miss?'#b45309':'#92400e')+';font-weight:600;">'+
+          (miss?'⚠️ ':'🟡 ')+esc(t('wdc.slot.'+sl.slot))+' — '+esc(miss?t('wdc.missing'):t('wdc.badgeReview',{n:1}))+
+          (sl.file_name?' <span style="color:#475569;font-weight:400;">('+esc(sl.file_name)+')</span>':'')+
+          (sl.hint==='assignment_in_system'?'<div style="font-weight:400;color:#475569;font-size:11.5px;">'+esc(t('wdc.assignHint'))+'</div>':'')+'</div>';
+      });
+      h+='</div>';
+    });
+    if((r.foreign||[]).length){
+      h+='<div style="font-weight:700;color:#b91c1c;margin:6px 0 4px;">❌ '+esc(t('wdc.foreign'))+'</div>';
+      r.foreign.forEach(function(d){ h+='<div style="font-size:12px;color:#7f1d1d;">• '+esc(d.file_name)+'</div>'; });
+    }
+    if(!nMiss && !(r.foreign||[]).length && h.indexOf('🟡')<0) h+='<div style="color:#15803d;font-weight:700;">✅ '+esc(t('wdc.badgeOk'))+'</div>';
+    h+='<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">'+
+      '<button class="btn primary" style="padding:6px 12px;" onclick="document.getElementById(\'wbdmPop\').remove();WaybillDocs.openManage(\''+esc(wid)+'\')">🗂️ '+esc(t('wdc.manageBtn'))+'</button></div>';
+    pop.innerHTML=h;
+  }).catch(function(){ pop.innerHTML='<div style="color:#b91c1c;">Eroare</div>'; });
 }
 // Teendő-sáv: hány menetlevél dokumentum-csomagja hiányos.
 function loadWbDocCheckBand(){

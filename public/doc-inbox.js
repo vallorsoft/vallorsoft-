@@ -49,6 +49,7 @@ window.DocInbox = (function () {
       '.dib-act{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}' +
       '.dib-act select{flex:1 1 260px;min-width:0;padding:7px 8px;border:1.5px solid #94a3b8;border-radius:8px;font-size:13px;background:#fff;color:#0f172a}' +
       '.dib-act button{padding:7px 11px;border-radius:8px;border:1.5px solid #64748b;background:#fff;color:#0f172a;cursor:pointer;font-size:13px;font-weight:600}' +
+      '.dib-act input.dib-flt{flex:0 1 200px;min-width:0;padding:7px 8px;border:1.5px solid #94a3b8;border-radius:8px;font-size:13px;background:#fff;color:#0f172a}' +
       '.dib-act button.ok{background:#15803d;border-color:#15803d;color:#fff}.dib-act button.del{border-color:#b91c1c;color:#b91c1c}' +
       '.dib-foot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}' +
       '.dib-empty{padding:16px;text-align:center;color:#475569}';
@@ -174,6 +175,29 @@ window.DocInbox = (function () {
     return tt('dib.bestGuess', 'cea mai apropiată: {f} · {p}%', { f: (g.fuvar_no || g.order_id) + ' · ' + slotLabel(g.slot), p: g.score });
   }
 
+  // Kézi párosítás + újrafuttatás + megnyitás egy nem párosított / függő irathoz.
+  function actionsHtml(x, targets) {
+    var g = x.best_guess;
+    var opts = '<option value="">— ' + esc(tt('dib.chooseTarget', 'Alege foaia de parcurs / cursa / tipul')) + ' —</option>' +
+      targets.map(function (tg, i) {
+        var sel = g && g.waybill_id === tg.waybill_id && g.order_id === tg.order_id && g.slot === tg.slot;
+        return '<option value="' + i + '"' + (sel ? ' selected' : '') + '>' + (tg.missing ? '❗ ' : '✓ ') + esc(targetLabel(tg)) + '</option>';
+      }).join('');
+    var h = '<div class="dib-act">' +
+      '<button onclick="DocInbox._view(' + x.id + ')">👁 ' + esc(tt('dib.view', 'Deschide')) + '</button>' +
+      '<button onclick="DocInbox._retry(' + x.id + ')">🔄 ' + esc(tt('dib.rerun', 'Rulează din nou')) + '</button>' +
+      '<button class="del" onclick="DocInbox._del(' + x.id + ')">🗑 ' + esc(tt('dib.delete', 'Șterge')) + '</button></div>';
+    if (targets.length) {
+      h += '<div class="dib-act"><input type="search" class="dib-flt" placeholder="🔎 ' + esc(tt('dib.filterPh', 'Caută foaie / cursă / client')) +
+        '" oninput="DocInbox._flt(' + x.id + ',this.value)">' +
+        '<select id="dibT' + x.id + '">' + opts + '</select>' +
+        '<button class="ok" onclick="DocInbox._assign(' + x.id + ')">✓ ' + esc(tt('dib.assign', 'Asociază')) + '</button></div>';
+    } else {
+      h += '<div class="dib-meta" style="margin-top:6px;">' + esc(tt('dib.noTargets', 'Nu există foi de parcurs cu documente lipsă.')) + '</div>';
+    }
+    return h;
+  }
+
   function renderModal() {
     var mod = document.getElementById('dibMod');
     if (!mod) return;
@@ -184,24 +208,14 @@ window.DocInbox = (function () {
     var pe = items.filter(function (x) { return x.status === 'pending'; });
     var ma = items.filter(function (x) { return x.status === 'matched'; });
     var h = '<h3>📥 ' + esc(tt('dib.title', 'Încărcare documente în grup')) + '</h3>' +
-      '<div class="dib-sub">' + esc(tt('dib.listHint', 'Documentele se asociază automat cu foile de parcurs incomplete. Fiecare document are {n} încercări (la încărcare și în fundal, la 10 minute).', { n: maxA })) + '</div>';
+      '<div class="dib-sub">' + esc(tt('dib.listHint', 'Documentele se asociază automat cu foile de parcurs incomplete. Fiecare document are {n} încercări (la încărcare și în fundal, la 10 minute).', { n: maxA })) + ' ' + esc(tt('dib.learnHint', 'Asocierea manuală învață sistemul pentru documentele următoare.')) + '</div>';
     if (un.length) {
       h += '<div class="dib-ask">❓ ' + esc(tt('dib.ask', '{n} document(e) nu au putut fi asociate nici după {a} încercări. Le asociezi manual? Altfel șterge-le.', { n: un.length, a: maxA })) + '</div>';
       h += '<div class="dib-grp">❓ ' + esc(tt('dib.grpUnmatched', 'Fără potrivire')) + ' (' + un.length + ')</div>';
       un.forEach(function (x) {
-        var opts = '<option value="">— ' + esc(tt('dib.chooseTarget', 'Alege foaia de parcurs / cursa / tipul')) + ' —</option>' +
-          targets.map(function (tg, i) {
-            var g = x.best_guess;
-            var sel = g && g.waybill_id === tg.waybill_id && g.order_id === tg.order_id && g.slot === tg.slot;
-            return '<option value="' + i + '"' + (sel ? ' selected' : '') + '>' + esc(targetLabel(tg)) + '</option>';
-          }).join('');
         h += '<div class="dib-it"><b>' + esc(x.file_name) + '</b>' +
           '<div class="dib-meta">' + esc(guessText(x.best_guess)) + (x.text_status === 'scanned' || x.text_status === 'image' ? ' · ' + esc(tt('wdc.unreadable', 'nu se poate citi')) : '') + '</div>' +
-          '<div class="dib-act">' + (targets.length ? '<select id="dibT' + x.id + '">' + opts + '</select>' +
-            '<button class="ok" onclick="DocInbox._assign(' + x.id + ')">✓ ' + esc(tt('dib.assign', 'Asociază')) + '</button>' :
-            '<span class="dib-meta">' + esc(tt('dib.noTargets', 'Nu există foi de parcurs cu documente lipsă.')) + '</span>') +
-            '<button onclick="DocInbox._retry(' + x.id + ')">🔄 ' + esc(tt('dib.retry', 'Încă o dată')) + '</button>' +
-            '<button class="del" onclick="DocInbox._del(' + x.id + ')">🗑 ' + esc(tt('dib.delete', 'Șterge')) + '</button></div></div>';
+          actionsHtml(x, targets) + '</div>';
       });
     }
     if (pe.length) {
@@ -209,7 +223,7 @@ window.DocInbox = (function () {
       pe.forEach(function (x) {
         h += '<div class="dib-it"><b>' + esc(x.file_name) + '</b><div class="dib-meta">' +
           esc(tt('dib.attempt', 'încercarea {a} / {m}', { a: x.attempts || 0, m: maxA })) + (x.best_guess ? ' · ' + esc(guessText(x.best_guess)) : '') + '</div>' +
-          '<div class="dib-act"><button class="del" onclick="DocInbox._del(' + x.id + ')">🗑 ' + esc(tt('dib.delete', 'Șterge')) + '</button></div></div>';
+          actionsHtml(x, targets) + '</div>';
       });
     }
     if (ma.length) {
@@ -217,11 +231,13 @@ window.DocInbox = (function () {
       ma.forEach(function (x) {
         h += '<div class="dib-it"><b>' + esc(x.file_name) + '</b><div class="dib-meta">→ ' +
           esc((x.matched_numar_fisa || x.matched_waybill_id || '') + ' · ' + (x.matched_fuvar_no || x.matched_order_id || '')) +
-          ' · ' + esc(x.matched_by === 'manual' ? tt('dib.byManual', 'manual') : tt('dib.byAuto', 'automat') + (x.matched_conf ? ' ' + x.matched_conf + '%' : '')) + '</div></div>';
+          ' · ' + esc(x.matched_by === 'manual' ? tt('dib.byManual', 'manual') : tt('dib.byAuto', 'automat') + (x.matched_conf ? ' ' + x.matched_conf + '%' : '')) + '</div>' +
+          '<div class="dib-act"><button onclick="DocInbox._view(' + x.id + ')">👁 ' + esc(tt('dib.view', 'Deschide')) + '</button></div></div>';
       });
     }
     if (!items.length) h += '<div class="dib-empty">' + esc(tt('dib.empty', 'Nu există documente încărcate în grup.')) + '</div>';
     h += '<div class="dib-foot">' +
+      (un.length || pe.length ? '<button class="btn ghost" onclick="DocInbox._retryAll()">🔄 ' + esc(tt('dib.rerunAll', 'Rulează din nou toate')) + '</button>' : '') +
       (un.length ? '<button class="btn ghost" style="color:#b91c1c;border-color:#b91c1c;" onclick="DocInbox._delAll(\'unmatched\')">🗑 ' + esc(tt('dib.delAllUnmatched', 'Șterge toate fără potrivire')) + '</button>' : '') +
       (ma.length ? '<button class="btn ghost" onclick="DocInbox._delAll(\'matched\')">' + esc(tt('dib.clearMatched', 'Golește lista celor asociate')) + '</button>' : '') +
       '<button class="btn primary" onclick="DocInbox.close()">' + esc(tt('common.close', 'Închide')) + '</button></div>';
@@ -243,7 +259,40 @@ window.DocInbox = (function () {
     });
   }
   function _retry(id) {
-    gas('docInboxRetry', [{ id: id }]).then(function (r) { st.pollUntil = Date.now() + 3 * 60 * 1000; after(r); });
+    gas('docInboxRetry', [{ id: id }]).then(function (r) {
+      if (r && r.ok) note(tt('dib.rerunStarted', '🔄 Se rulează din nou…'), 'ok');
+      st.pollUntil = Date.now() + 3 * 60 * 1000; after(r);
+    });
+  }
+  function _retryAll() {
+    gas('docInboxRetry', [{ all: true }]).then(function (r) {
+      if (r && r.ok) note(tt('dib.rerunAllStarted', '🔄 {n} document(e) se rulează din nou…', { n: r.queued }), 'ok');
+      st.pollUntil = Date.now() + 5 * 60 * 1000; after(r);
+    });
+  }
+  function _view(id) {
+    var it = ((st.data && st.data.items) || []).filter(function (x) { return x.id === id; })[0] || {};
+    if (!window.DocPreview) { note('—', 'err'); return; }
+    DocPreview.open({ name: it.file_name || 'document', load: function () {
+      return gas('docInboxGet', [{ id: id }]).then(function (r) {
+        if (!r || !r.ok) throw new Error((r && r.err) || 'Eroare');
+        return { dataUrl: r.data, name: r.file_name };
+      });
+    } });
+  }
+  function _flt(id, q) {
+    var sel = document.getElementById('dibT' + id);
+    if (!sel) return;
+    q = String(q || '').toLowerCase().trim();
+    var first = null;
+    [].slice.call(sel.options).forEach(function (o) {
+      if (!o.value) return;
+      var hit = !q || o.text.toLowerCase().indexOf(q) >= 0;
+      o.hidden = !hit; o.disabled = !hit;
+      if (hit && !first) first = o;
+    });
+    if (q && sel.selectedOptions[0] && sel.selectedOptions[0].disabled) sel.value = first ? first.value : '';
+    if (q && first && !sel.value) sel.value = first.value;
   }
   function _del(id) {
     if (!confirm(tt('dib.delConfirm', 'Ștergi definitiv acest document?'))) return;
@@ -257,5 +306,5 @@ window.DocInbox = (function () {
   }
 
   return { mount: mount, open: open, close: close, refresh: refresh,
-    _pick: _pick, _assign: _assign, _retry: _retry, _del: _del, _delAll: _delAll };
+    _pick: _pick, _assign: _assign, _retry: _retry, _retryAll: _retryAll, _view: _view, _flt: _flt, _del: _del, _delAll: _delAll };
 })();
