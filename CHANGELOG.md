@@ -14,7 +14,7 @@
 
 ---
 
-## 2026-11-30 — 🔧 FIX: a #688 nem élesedett (CI) — háttér-feldolgozás a tesztben (PR #PRNUM)
+## 2026-11-30 — 🔧 FIX: a #688 nem élesedett (CI) — háttér-feldolgozás a tesztben (PR #689)
 - A #688 minden tesztje zöld volt, de a Jest a tesztek után 1-es kóddal lépett ki: a kézi párosítás / újrafuttatás háttér-indítása (`setImmediate`) a teszt vége után futott le, és a lezárt teszt-környezetben töltötte volna be az adatbázis-modult → a Fly-deploy kimaradt. Javítás: a tanulás a handler `pool`-ját kapja (`learnManual(..., db)`), a teszt a háttér-indítást a saját idején belül megvárja. Az újrafuttatás / megnyitás / kézi párosítás most élesedik.
 
 ## 2026-11-30 — 📥 Csoportos irat-feltöltés: kézi újrafuttatás, megnyitás, kézi párosítás + tanulás; „N hiányzik" jelvény részletei (PR #688)
