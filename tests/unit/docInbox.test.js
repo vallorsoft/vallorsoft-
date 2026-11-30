@@ -94,4 +94,32 @@ describe('handlers — szerep-kapu és validáció', () => {
     expect(q[0]).toMatch(/company_id\s*=\s*\$/);
     expect(q[1]).toContain(5);
   });
+  test('retry: függő iratot is újrafuttat, cégre szűrve; all → minden nem párosított', async () => {
+    jest.spyOn(inbox, 'processCompany').mockResolvedValue({ processed: 0, matched: 0 });
+    pool.query.mockResolvedValue({ rows: [{ id: 3 }], rowCount: 1 });
+    const res = mkRes();
+    await H.docInboxRetry(req('Manager'), res, [{ id: 3 }]);
+    expect(res.json.mock.calls[0][0].result).toMatchObject({ ok: true, queued: 1 });
+    const q = pool.query.mock.calls.find((c) => /UPDATE waybill_doc_inbox/.test(c[0]));
+    expect(q[0]).toMatch(/status IN \('pending','unmatched'\)/);
+    expect(q[1]).toEqual([3, 5]);
+    pool.query.mockReset(); pool.query.mockResolvedValue({ rows: [{ id: 1 }, { id: 2 }], rowCount: 2 });
+    const res2 = mkRes();
+    await H.docInboxRetry(req('Admin'), res2, [{ all: true }]);
+    expect(res2.json.mock.calls[0][0].result).toMatchObject({ ok: true, queued: 2 });
+    expect(pool.query.mock.calls[0][1]).toEqual([5]);
+  });
+  test('get: sofőr nem nyithatja meg; párosított irat az order_documents-ből, cégre szűrve', async () => {
+    const r0 = mkRes();
+    await H.docInboxGet(req('Sofer'), r0, [{ id: 3 }]);
+    expect(r0.json.mock.calls[0][0].result.ok).toBe(false);
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ id: 3, file_name: 'f.pdf', data: null, matched_doc_id: 77 }] })
+      .mockResolvedValueOnce({ rows: [{ original_base64: 'data:application/pdf;base64,JVBERi0=' }] });
+    const res = mkRes();
+    await H.docInboxGet(req('Admin'), res, [{ id: 3 }]);
+    expect(res.json.mock.calls[0][0].result).toMatchObject({ ok: true, file_name: 'f.pdf' });
+    expect(pool.query.mock.calls[0][1]).toEqual([3, 5]);
+    expect(pool.query.mock.calls[1][1]).toEqual([77, 5]);
+  });
 });

@@ -92,19 +92,20 @@ handlers.docInboxList = async function (req, res) {
       const c = await pool.query(
         `SELECT c.waybill_id, c.detail, f.numar_fisa FROM waybill_doc_checks c
            LEFT JOIN fuvarlevelek f ON f.id = c.waybill_id
-          WHERE c.company_id=$1 AND c.status='incomplete' AND c.missing_cnt > 0
+          WHERE c.company_id=$1 AND c.status='incomplete'
           ORDER BY c.checked_at DESC LIMIT 200`, [cid]);
       c.rows.forEach((w) => {
         ((w.detail && w.detail.orders) || []).forEach((o) => {
           (o.slots || []).forEach((s) => {
-            if (o.state === 'unloaded' && s.level === 'missing') {
+            if (o.state === 'unloaded') {
               targets.push({ waybill_id: w.waybill_id, numar_fisa: w.numar_fisa, order_id: o.id, fuvar_no: o.fuvar_no,
-                client: o.client, carrier: o.carrier, slot: s.slot });
+                client: o.client, carrier: o.carrier, slot: s.slot, missing: s.level === 'missing' });
             }
           });
         });
       });
     } catch (e) { if (!(e && (e.code === '42P01' || e.code === '42703'))) throw e; }
+    targets.sort((x, y) => (y.missing ? 1 : 0) - (x.missing ? 1 : 0));
     return res.json({ result: { ok: true, items, counts, targets, max_attempts: inbox.MAX_ATTEMPTS } });
   } catch (err) {
     console.error('docInboxList hiba:', err);
@@ -135,8 +136,15 @@ handlers.docInboxAssign = async function (req, res, args) {
     if (slot.startsWith('carrier') && !o.rows[0].carrier_id) return ERR(res, 'Cursa nu are subcontractor.');
     const row = r.rows[0];
     row.uploaded_by = u.email || u.nume || row.uploaded_by;
+    const guess = row.best_guess || null;
     const docId = await inbox.attach(pool, cid, row, { waybill_id: wid, order_id: oid, slot }, 'manual', null);
-    audit.fromReq(req, 'waybill_doc.bulk_assign', 'waybill', wid, { inbox_id: id, doc_id: docId, order_id: oid, slot });
+    // Tanulás a kézi párosításból (best-effort, a választ nem késlelteti)
+    setImmediate(() => {
+      inbox.learnManual(cid, row, docId, { order_id: oid, slot }, guess)
+        .catch((e) => console.warn('[DocInbox] tanulás hiba', e.message));
+    });
+    audit.fromReq(req, 'waybill_doc.bulk_assign', 'waybill', wid, { inbox_id: id, doc_id: docId, order_id: oid, slot,
+      guess_order_id: guess && guess.order_id || null });
     return res.json({ result: { ok: true, doc_id: docId } });
   } catch (err) {
     console.error('docInboxAssign hiba:', err);
@@ -166,20 +174,60 @@ handlers.docInboxDelete = async function (req, res, args) {
   }
 };
 
-// docInboxRetry({ id }) — a nem párosított irat újabb 3 próbálkozást kap.
+// docInboxRetry({ id } | { all:true }) — kézi újrafuttatás: a nem párosított / függő irat
+// azonnal újra lefut (a nem párosított újabb 3 próbálkozást kap).
 handlers.docInboxRetry = async function (req, res, args) {
   try {
     const u = req.session.user;
     if (!_am(u)) return ERR(res, 'Acces interzis');
-    const id = parseInt(((args && args[0]) || {}).id, 10);
-    const r = await pool.query(
-      `UPDATE waybill_doc_inbox SET status='pending', attempts=0, last_try_at=NULL
-        WHERE id=$1 AND company_id=$2 AND status='unmatched' AND data IS NOT NULL`, [id || 0, u.company_id]);
+    const a = (args && args[0]) || {};
+    const cid = u.company_id;
+    let r;
+    if (a.all) {
+      r = await pool.query(
+        `UPDATE waybill_doc_inbox SET status='pending', attempts=0, last_try_at=NULL
+          WHERE company_id=$1 AND status IN ('pending','unmatched') AND data IS NOT NULL RETURNING id`, [cid]);
+    } else {
+      const id = parseInt(a.id, 10) || 0;
+      r = await pool.query(
+        `UPDATE waybill_doc_inbox SET status='pending', attempts=0, last_try_at=NULL
+          WHERE id=$1 AND company_id=$2 AND status IN ('pending','unmatched') AND data IS NOT NULL RETURNING id`, [id, cid]);
+    }
     if (!r.rowCount) return ERR(res, 'Documentul nu a fost găsit.');
-    _bg(u.company_id, [id]);
-    return res.json({ result: { ok: true } });
+    const ids = r.rows.map((x) => x.id);
+    for (let i = 0; i < ids.length; i += 60) _bg(cid, ids.slice(i, i + 60));
+    audit.fromReq(req, 'waybill_doc.bulk_retry', 'company', String(cid), { count: ids.length, all: !!a.all });
+    return res.json({ result: { ok: true, queued: ids.length } });
   } catch (err) {
     console.error('docInboxRetry hiba:', err);
+    return ERR(res, 'Eroare de server');
+  }
+};
+
+// docInboxGet({ id }) → { file_name, data } — az irat megtekintése (előnézet / letöltés).
+// A már párosított iratnál a fuvar iratai közé került példányt adja.
+handlers.docInboxGet = async function (req, res, args) {
+  try {
+    const u = req.session.user;
+    if (!_am(u)) return ERR(res, 'Acces interzis');
+    const cid = u.company_id;
+    const id = parseInt(((args && args[0]) || {}).id, 10) || 0;
+    const r = await pool.query(
+      'SELECT id, file_name, data, matched_doc_id FROM waybill_doc_inbox WHERE id=$1 AND company_id=$2', [id, cid]);
+    if (!r.rows.length) return ERR(res, 'Documentul nu a fost găsit.');
+    const row = r.rows[0];
+    let data = row.data ? inbox.dataUrl(row) : '';
+    if (!data && row.matched_doc_id) {
+      const d = await pool.query(
+        `SELECT original_base64 FROM order_documents
+          WHERE id=$1 AND (company_id=$2 OR order_id IN (SELECT id FROM orders WHERE company_id=$2))`,
+        [row.matched_doc_id, cid]);
+      data = (d.rows[0] && d.rows[0].original_base64) || '';
+    }
+    if (!data) return ERR(res, 'Fișierul nu mai este disponibil.');
+    return res.json({ result: { ok: true, file_name: row.file_name, data } });
+  } catch (err) {
+    console.error('docInboxGet hiba:', err);
     return ERR(res, 'Eroare de server');
   }
 };
