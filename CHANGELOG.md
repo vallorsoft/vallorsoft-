@@ -14,7 +14,7 @@
 
 ---
 
-## 2026-11-30 — 🖨️ Menetlevél a csoportos PDF-ben: nem törik a táblázat + 📑 „hiányzik" csak ha tényleg hiányzik (PR #PRNUM)
+## 2026-11-30 — 🖨️ Menetlevél a csoportos PDF-ben: nem törik a táblázat + 📑 „hiányzik" csak ha tényleg hiányzik (PR #691)
 - **Összefűzött PDF (🗂️ Kezelés → egy PDF):** a menetlevél képének lapokra vágása (`public/waybill-docs.js` `planWaybillSlices`) mostantól a nyomtatás szabályait követi: sor / blokk sosem törik ketté, a szakasz-cím és a tábla fejléce nem marad árván a lap alján, a következő lapra átnyúló táblázat oszlop-fejléce ott megismétlődik, és a cég-fejléc minden lap tetején ott van. A vágási pontok a body-hoz mérve (eddig elcsúszhattak → a fejléc-sor kettévágva).
 - **Irat-ellenőrzés:** a fuvarhoz (vagy az egyetlen lerakott fuvarú menetlevélhez) kötött irat, amelyet a felismerő nem tudott biztosan párosítani (fotó / szkennelt, „Egyéb" típus, gyenge szöveges egyezés), eddig „⚠️ hiányzik"-ot hagyott, pedig fel volt töltve. Most a fuvar szabad helyére kerül 🟡 ellenőrizendőként (✓-vel megerősíthető, a döntésből tanul) — kivéve, ha a szövege másik fuvarra / más CUI-ra / más referenciára mutat (`lib/waybillDocCheck.js` 3b lépés, `linked_fallback`).
 
