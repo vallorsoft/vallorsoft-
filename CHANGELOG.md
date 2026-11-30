@@ -14,7 +14,7 @@
 
 ---
 
-## 2026-11-30 — 📥 Csoportos irat-feltöltés: újrafuttatáskor a korábbi (rossz) tipp kizárva, a rendszer tovább keres (PR #PRNUM)
+## 2026-11-30 — 📥 Csoportos irat-feltöltés: újrafuttatáskor a korábbi (rossz) tipp kizárva, a rendszer tovább keres (PR #692)
 - A kézi 🔄 Újrafuttatás / „Mind újrafuttatása" azt jelenti, hogy a rendszer tippje nem volt jó: a korábbi tipp (fuvar + irat-hely) az iratnál kizárt hely lesz (`waybill_doc_inbox.excluded`, `db/waybill-doc-inbox-excluded.sql`), a következő kör a többi hiányzó hely közül keres (`pickSlot` `excluded`), és a rossz tipp jelei „rossz" súlyt kapnak (`lib/docInbox.js` `learnRejected` → `learnFromDecision`). Valós Postgres 16-on ellenőrizve (kizárás egyszer kerül be, ismételt futtatásnál nem duplázódik).
 
 ## 2026-11-30 — 🖨️ Menetlevél a csoportos PDF-ben: nem törik a táblázat + 📑 „hiányzik" csak ha tényleg hiányzik (PR #691)
