@@ -468,6 +468,73 @@ window.WaybillDocs = (function () {
   // html2canvas-szal (az iframe-en belül) képpé rendereljük, és A4 magasságú
   // szeletekre vágjuk — a vágás egy táblázat-sor / blokk elejére esik, hogy
   // szöveg ne törjön ketté. A kész oldalak a csoportos PDF elejére kerülnek.
+  // Oldal-terv a menetlevél képéhez (a nyomtatás szabályai szerint):
+  //  • sor / blokk sosem törik ketté — vágás csak sor- vagy blokk-határon;
+  //  • a szakasz-cím nem marad árván a lap alján (a táblájával együtt megy át),
+  //    és a tábla fejléce sem marad sor nélkül;
+  //  • ha egy tábla átnyúlik a következő lapra, az oszlop-fejléce ott megismétlődik;
+  //  • a cég-fejléc (letterhead) minden lap tetején megismétlődik.
+  // Koordináták CSS-px-ben, a body tetejéhez mérve (html2canvas a body-t rajzolja).
+  // Visszatér: { totalH, pages: [ [ [y0,y1], … ], … ] } — laponként a beillesztendő sávok.
+  function planWaybillSlices(doc, pageCss) {
+    var b0 = doc.body.getBoundingClientRect();
+    var top = function (el) { return el.getBoundingClientRect().top - b0.top; };
+    var bot = function (el) { return el.getBoundingClientRect().bottom - b0.top; };
+    var totalH = b0.height;
+    var round = function (v) { return Math.round(v * 10) / 10; };
+    var head = doc.querySelector('.vs-print-wrap > thead');
+    var headSeg = (head && bot(head) > top(head)) ? [round(top(head)), round(bot(head))] : null;
+    var headH = headSeg ? headSeg[1] - headSeg[0] : 0;
+    var tables = [].slice.call(doc.querySelectorAll('table')).filter(function (t) {
+      return !t.classList.contains('vs-print-wrap') && t.tHead && t.tHead.rows.length;
+    }).map(function (t) {
+      return { y0: top(t), y1: bot(t), h0: round(top(t.tHead)), h1: round(bot(t.tHead)) };
+    });
+    var noCut = [];
+    tables.forEach(function (t) { noCut.push(t.h1); });              // fejléc + 1. sor együtt
+    [].slice.call(doc.querySelectorAll('.sec-title, h1, h2, h3')).forEach(function (el) {
+      var nx = el.nextElementSibling; if (nx) noCut.push(top(nx));      // cím + tartalma együtt
+    });
+    var keeps = [].slice.call(doc.querySelectorAll('.keep, .card, .sign-tbl, .sum-block, .sum-hi'))
+      .map(function (el) { return [top(el), bot(el)]; });
+    var cuts = [];
+    [].slice.call(doc.querySelectorAll('tr, .keep, .card, .sec-title, .sign-tbl, .sum-block, .sum-hi, table, .vs-doc-foot, h1, h2, h3'))
+      .forEach(function (el) {
+        if (el.closest('.vs-print-wrap > thead, .vs-print-wrap > tfoot')) return;
+        if (el.parentElement && el.parentElement.parentElement && el.parentElement.parentElement.classList &&
+            el.parentElement.parentElement.classList.contains('vs-print-wrap')) return;   // a layout-tábla sora
+        if (el.tagName === 'TR' && el.parentElement && el.parentElement.tagName === 'THEAD') return;
+        cuts.push(top(el));
+      });
+    var tail = doc.querySelector('.vs-print-wrap > tfoot');
+    if (tail) cuts.push(top(tail));
+    cuts = cuts.filter(function (c) {
+      if (c <= 1 || c >= totalH - 1) return false;
+      if (noCut.some(function (n) { return Math.abs(n - c) < 2; })) return false;
+      return !keeps.some(function (r) { return c > r[0] + 1 && c < r[1] - 1 && (r[1] - r[0]) < pageCss * 0.8; });
+    }).map(round).sort(function (a, b) { return a - b; });
+    var tableAt = function (y) {
+      for (var i = 0; i < tables.length; i++) { var t = tables[i]; if (y > t.h1 + 1 && y < t.y1 - 1) return t; }
+      return null;
+    };
+    var pages = [], y = 0, guard = 0;
+    while (y < totalH - 4 && guard++ < 200) {
+      var segs = [], cap = pageCss;
+      if (pages.length && headSeg) { segs.push(headSeg); cap -= headH; }
+      var tb = pages.length ? tableAt(y) : null;
+      if (tb) { segs.push([tb.h0, tb.h1]); cap -= (tb.h1 - tb.h0); }
+      var end = y + cap;
+      if (end < totalH) {
+        var best = 0, any = 0;
+        cuts.forEach(function (c) { if (c > y + 4 && c <= end) { any = c; if (c > y + cap * 0.35) best = c; } });
+        end = best || any || end;
+      } else end = totalH;
+      segs.push([y, end]);
+      pages.push(segs);
+      y = end;
+    }
+    return { totalH: totalH, pages: pages };
+  }
   var H2C_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
   function renderWaybillInto(out, wid) {
     var P = window.PDFLib;
@@ -494,38 +561,30 @@ window.WaybillDocs = (function () {
           var imgs = [].slice.call(doc.images);
           Promise.all(imgs.map(function (im) { return im.complete ? 0 : new Promise(function (r) { im.onload = im.onerror = r; }); }))
             .then(function () {
-              var totalH = Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight);
-              // Biztonságos vágási pontok: sorok / blokkok teteje (CSS-px).
-              var cuts = [].slice.call(doc.querySelectorAll('tr, .keep, .card, .sec-title, .sign-tbl, .sum-block, h1, h2, h3, table'))
-                .map(function (el) { return Math.round(el.getBoundingClientRect().top + win.scrollY); })
-                .filter(function (y) { return y > 0; }).sort(function (a, b) { return a - b; });
+              var plan = planWaybillSlices(doc, pageCss);
               return win.html2canvas(doc.body, { scale: 2, backgroundColor: '#ffffff', windowWidth: CSS_W, useCORS: true, logging: false })
                 .then(function (canvas) {
-                  var ratio = canvas.height / totalH;   // canvas-px / CSS-px
-                  var y = 0, chain = Promise.resolve();
-                  while (y < totalH - 4) {
-                    var end = y + pageCss;
-                    if (end < totalH) {
-                      var best = 0;
-                      cuts.forEach(function (c) { if (c > y + pageCss * 0.45 && c <= end) best = c; });
-                      if (best) end = best;
-                    } else end = totalH;
-                    (function (y0, y1) {
-                      chain = chain.then(function () {
-                        var sh = Math.max(1, Math.round((y1 - y0) * ratio));
-                        var part = document.createElement('canvas');
-                        part.width = canvas.width; part.height = sh;
-                        var cx = part.getContext('2d');
-                        cx.fillStyle = '#fff'; cx.fillRect(0, 0, part.width, sh);
-                        cx.drawImage(canvas, 0, Math.round(y0 * ratio), canvas.width, sh, 0, 0, canvas.width, sh);
-                        return out.embedJpg(dataToBytes(part.toDataURL('image/jpeg', 0.92))).then(function (img) {
-                          var hPt = (y1 - y0) * k;
-                          out.addPage([W, H]).drawImage(img, { x: M, y: H - M - hPt, width: W - 2 * M, height: hPt });
-                        });
+                  var ratio = canvas.height / plan.totalH;   // canvas-px / CSS-px
+                  var chain = Promise.resolve();
+                  plan.pages.forEach(function (segs) {
+                    chain = chain.then(function () {
+                      var cssH = segs.reduce(function (a, g) { return a + (g[1] - g[0]); }, 0);
+                      var part = document.createElement('canvas');
+                      part.width = canvas.width; part.height = Math.max(1, Math.round(cssH * ratio));
+                      var cx = part.getContext('2d');
+                      cx.fillStyle = '#fff'; cx.fillRect(0, 0, part.width, part.height);
+                      var dy = 0;
+                      segs.forEach(function (g) {
+                        var sy = Math.round(g[0] * ratio), sh = Math.max(1, Math.round((g[1] - g[0]) * ratio));
+                        cx.drawImage(canvas, 0, sy, canvas.width, sh, 0, dy, canvas.width, sh);
+                        dy += sh;
                       });
-                    })(y, end);
-                    y = end;
-                  }
+                      return out.embedJpg(dataToBytes(part.toDataURL('image/jpeg', 0.92))).then(function (img) {
+                        var hPt = cssH * k;
+                        out.addPage([W, H]).drawImage(img, { x: M, y: H - M - hPt, width: W - 2 * M, height: hPt });
+                      });
+                    });
+                  });
                   return chain;
                 });
             })
@@ -628,6 +687,7 @@ window.WaybillDocs = (function () {
   return {
     openUpload: openUpload, openManage: openManage, close: close,
     _stAdd: _stAdd, _stType: _stType, _stAll: _stAll, _stOrder: _stOrder, _stDel: _stDel, _send: _send,
-    _selAll: _selAll, _upd: _upd, _del: _del, _dl: _dl, _view: _view, _pdf: _pdf, _dec: _dec
+    _selAll: _selAll, _upd: _upd, _del: _del, _dl: _dl, _view: _view, _pdf: _pdf, _dec: _dec,
+    _plan: planWaybillSlices
   };
 })();

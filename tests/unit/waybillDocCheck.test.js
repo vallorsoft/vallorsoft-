@@ -214,3 +214,23 @@ describe('irat-fajta felismerés (pontozás)', () => {
     expect(k('Comanda\nArad - Cluj').strong).toBe(false);
   });
 });
+
+describe('tartalék — a fuvarhoz kötött, de nem párosítható irat nem „hiányzik"', () => {
+  test('szöveg nélküli, „Egyéb" típusú irat a fuvarhoz kötve → ellenőrizendő, nem hiányzó', () => {
+    const r = chk.evaluate({ orders: [ORD_C], requiredIds: ['C'], ownCui: '25871352',
+      docs: [{ id: 5, file_name: 'scan.jpg', doc_type: 'other', order_id: 'C', text: '', kind: null }] });
+    const sl = r.orders[0].slots.filter((s) => s.doc_id === 5);
+    expect(sl).toHaveLength(1);
+    expect(sl[0].level).not.toBe('missing');
+    expect(sl[0].reasons).toContain('linked_fallback');
+    expect(r.missing_cnt).toBe(1);
+  });
+
+  test('gyenge szövegű, a fuvarhoz kötött számla → a számla helyére, 🟡', () => {
+    const r = chk.evaluate({ orders: [ORD_C], requiredIds: ['C'], ownCui: '25871352',
+      docs: [doc(6, 'FACTURA seria X nr 12\nservicii', { order_id: 'C', doc_type: 'invoice', kind: 'invoice' })] });
+    const s = r.orders[0].slots.find((x) => x.slot === 'client_invoice');
+    expect(s.doc_id).toBe(6);
+    expect(s.level).toBe('review');
+  });
+});
