@@ -38,6 +38,12 @@ describe('missingSlots', () => {
 });
 
 describe('pickSlot', () => {
+  test('újrafuttatással kizárt hely nem lehet újra a tipp — tovább keres', () => {
+    const r0 = inbox.pickSlot(doc(INV_A), SLOTS, ORDERS, OWN, null);
+    expect(r0.best.order_id).toBe('A');
+    const r1 = inbox.pickSlot(doc(INV_A), SLOTS, ORDERS, OWN, null, [{ order_id: 'A', slot: r0.best.slot }]);
+    expect(!r1.best || r1.best.order_id + '|' + r1.best.slot !== 'A|' + r0.best.slot).toBe(true);
+  });
   test('ügyfél-számla → a saját fuvar számla-helye, automatikusan', () => {
     const r = inbox.pickSlot(doc(INV_A), SLOTS, ORDERS, OWN, null);
     expect(r.best).toMatchObject({ order_id: 'A', slot: 'client_invoice' });
@@ -67,6 +73,7 @@ describe('handlers — szerep-kapu és validáció', () => {
   beforeEach(() => {
     pool.query.mockReset();
     jest.spyOn(inbox, 'learnManual').mockResolvedValue();
+    jest.spyOn(inbox, 'learnRejected').mockResolvedValue();
     jest.spyOn(inbox, 'processCompany').mockResolvedValue({ processed: 0, matched: 0 });
   });
   test.each(['docInboxUpload', 'docInboxList', 'docInboxAssign', 'docInboxDelete', 'docInboxRetry', 'docInboxProcess'])('%s: Sofer tiltva', async (fn) => {
@@ -106,13 +113,24 @@ describe('handlers — szerep-kapu és validáció', () => {
     expect(res.json.mock.calls[0][0].result).toMatchObject({ ok: true, queued: 1 });
     const q = pool.query.mock.calls.find((c) => /UPDATE waybill_doc_inbox/.test(c[0]));
     expect(q[0]).toMatch(/status IN \('pending','unmatched'\)/);
-    expect(q[1]).toEqual([3, 5]);
+    expect(q[0]).toMatch(/best_guess=NULL/);
+    expect(q[0]).toMatch(/excluded/);
+    expect(q[1]).toEqual([5, false, 3]);
     pool.query.mockReset(); pool.query.mockResolvedValue({ rows: [{ id: 1 }, { id: 2 }], rowCount: 2 });
     const res2 = mkRes();
     await H.docInboxRetry(req('Admin'), res2, [{ all: true }]);
     await new Promise((r) => setImmediate(r));
     expect(res2.json.mock.calls[0][0].result).toMatchObject({ ok: true, queued: 2 });
-    expect(pool.query.mock.calls[0][1]).toEqual([5]);
+    expect(pool.query.mock.calls[0][1]).toEqual([5, true, 0]);
+  });
+  test('retry: a korábbi (rossz) tipp „rossz" jelként tanul', async () => {
+    const guess = { order_id: 'A', slot: 'client_invoice', waybill_id: 'W1', score: 60 };
+    pool.query.mockResolvedValue({ rows: [{ id: 3, prev_guess: guess, text_cache: 'Factura 1' }], rowCount: 1 });
+    const res = mkRes();
+    await H.docInboxRetry(req('Admin'), res, [{ id: 3 }]);
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    expect(inbox.learnRejected).toHaveBeenCalledWith(5, expect.objectContaining({ id: 3 }), guess, pool);
   });
   test('get: sofőr nem nyithatja meg; párosított irat az order_documents-ből, cégre szűrve', async () => {
     const r0 = mkRes();

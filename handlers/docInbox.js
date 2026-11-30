@@ -182,21 +182,39 @@ handlers.docInboxRetry = async function (req, res, args) {
     if (!_am(u)) return ERR(res, 'Acces interzis');
     const a = (args && args[0]) || {};
     const cid = u.company_id;
-    let r;
-    if (a.all) {
-      r = await pool.query(
-        `UPDATE waybill_doc_inbox SET status='pending', attempts=0, last_try_at=NULL
-          WHERE company_id=$1 AND status IN ('pending','unmatched') AND data IS NOT NULL RETURNING id`, [cid]);
-    } else {
-      const id = parseInt(a.id, 10) || 0;
-      r = await pool.query(
-        `UPDATE waybill_doc_inbox SET status='pending', attempts=0, last_try_at=NULL
-          WHERE id=$1 AND company_id=$2 AND status IN ('pending','unmatched') AND data IS NOT NULL RETURNING id`, [id, cid]);
-    }
+    // A rendszer korábbi tippje (best_guess) rossz volt — ezért futtatja újra a felhasználó:
+    // kizárt hely lesz ennél az iratnál, a következő kör tovább keres, és tanul belőle.
+    const id = parseInt(a.id, 10) || 0;
+    const r = await pool.query(
+      `WITH old AS (
+         SELECT id, best_guess, text_cache, text_status FROM waybill_doc_inbox
+          WHERE company_id=$1 AND status IN ('pending','unmatched') AND data IS NOT NULL
+            AND ($2::boolean OR id=$3) FOR UPDATE)
+       UPDATE waybill_doc_inbox w
+          SET status='pending', attempts=0, last_try_at=NULL, best_guess=NULL,
+              excluded = CASE
+                WHEN old.best_guess ? 'order_id' AND old.best_guess ? 'slot'
+                 AND NOT (COALESCE(w.excluded,'[]'::jsonb) @> jsonb_build_array(jsonb_build_object(
+                       'order_id', old.best_guess->>'order_id', 'slot', old.best_guess->>'slot')))
+                THEN COALESCE(w.excluded,'[]'::jsonb) || jsonb_build_array(jsonb_build_object(
+                       'order_id', old.best_guess->>'order_id', 'slot', old.best_guess->>'slot'))
+                ELSE COALESCE(w.excluded,'[]'::jsonb) END
+         FROM old WHERE w.id = old.id
+       RETURNING w.id, old.best_guess AS prev_guess, old.text_cache, old.text_status`,
+      [cid, !!a.all, id]);
     if (!r.rowCount) return ERR(res, 'Documentul nu a fost găsit.');
     const ids = r.rows.map((x) => x.id);
+    const rejected = r.rows.filter((x) => x.prev_guess && x.text_cache);
+    if (rejected.length) {
+      setImmediate(async () => {
+        for (const x of rejected) {
+          try { await inbox.learnRejected(cid, x, x.prev_guess, pool); }
+          catch (e) { console.warn('[DocInbox] tanulás (újrafuttatás) hiba', e.message); }
+        }
+      });
+    }
     for (let i = 0; i < ids.length; i += 60) _bg(cid, ids.slice(i, i + 60));
-    audit.fromReq(req, 'waybill_doc.bulk_retry', 'company', String(cid), { count: ids.length, all: !!a.all });
+    audit.fromReq(req, 'waybill_doc.bulk_retry', 'company', String(cid), { count: ids.length, all: !!a.all, excluded: rejected.length });
     return res.json({ result: { ok: true, queued: ids.length } });
   } catch (err) {
     console.error('docInboxRetry hiba:', err);
