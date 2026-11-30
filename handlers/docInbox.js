@@ -140,7 +140,7 @@ handlers.docInboxAssign = async function (req, res, args) {
     const docId = await inbox.attach(pool, cid, row, { waybill_id: wid, order_id: oid, slot }, 'manual', null);
     // Tanulás a kézi párosításból (best-effort, a választ nem késlelteti)
     setImmediate(() => {
-      inbox.learnManual(cid, row, docId, { order_id: oid, slot }, guess)
+      inbox.learnManual(cid, row, docId, { order_id: oid, slot }, guess, pool)
         .catch((e) => console.warn('[DocInbox] tanulás hiba', e.message));
     });
     audit.fromReq(req, 'waybill_doc.bulk_assign', 'waybill', wid, { inbox_id: id, doc_id: docId, order_id: oid, slot,

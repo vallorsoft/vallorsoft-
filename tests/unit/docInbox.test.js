@@ -64,7 +64,11 @@ describe('pickSlot', () => {
 describe('handlers — szerep-kapu és validáció', () => {
   const mkRes = () => { const res = { json: jest.fn() }; return res; };
   const req = (pozicio) => ({ session: { user: { pozicio, company_id: 5, email: 'a@b.ro' } }, headers: {}, ip: '1.1.1.1' });
-  beforeEach(() => pool.query.mockReset());
+  beforeEach(() => {
+    pool.query.mockReset();
+    jest.spyOn(inbox, 'learnManual').mockResolvedValue();
+    jest.spyOn(inbox, 'processCompany').mockResolvedValue({ processed: 0, matched: 0 });
+  });
   test.each(['docInboxUpload', 'docInboxList', 'docInboxAssign', 'docInboxDelete', 'docInboxRetry', 'docInboxProcess'])('%s: Sofer tiltva', async (fn) => {
     const res = mkRes();
     await H[fn](req('Sofer'), res, [{}]);
@@ -95,10 +99,10 @@ describe('handlers — szerep-kapu és validáció', () => {
     expect(q[1]).toContain(5);
   });
   test('retry: függő iratot is újrafuttat, cégre szűrve; all → minden nem párosított', async () => {
-    jest.spyOn(inbox, 'processCompany').mockResolvedValue({ processed: 0, matched: 0 });
     pool.query.mockResolvedValue({ rows: [{ id: 3 }], rowCount: 1 });
     const res = mkRes();
     await H.docInboxRetry(req('Manager'), res, [{ id: 3 }]);
+    await new Promise((r) => setImmediate(r));   // a háttér-indítás a teszten belül fusson le
     expect(res.json.mock.calls[0][0].result).toMatchObject({ ok: true, queued: 1 });
     const q = pool.query.mock.calls.find((c) => /UPDATE waybill_doc_inbox/.test(c[0]));
     expect(q[0]).toMatch(/status IN \('pending','unmatched'\)/);
@@ -106,6 +110,7 @@ describe('handlers — szerep-kapu és validáció', () => {
     pool.query.mockReset(); pool.query.mockResolvedValue({ rows: [{ id: 1 }, { id: 2 }], rowCount: 2 });
     const res2 = mkRes();
     await H.docInboxRetry(req('Admin'), res2, [{ all: true }]);
+    await new Promise((r) => setImmediate(r));
     expect(res2.json.mock.calls[0][0].result).toMatchObject({ ok: true, queued: 2 });
     expect(pool.query.mock.calls[0][1]).toEqual([5]);
   });
