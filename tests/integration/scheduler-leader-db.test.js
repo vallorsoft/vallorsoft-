@@ -1,3 +1,5 @@
+// A teszt valós időben fut — az éjszakai csendes idő ne szóljon bele.
+process.env.DB_QUIET_HOURS = 'off';
 // ============================================================
 //  Ütemező vezető-választás (lib/schedulerLeader.js) — VALÓDI Postgres.
 //  Két „példány" versenyez: egyszerre csak egy vezető; lejárt bérletet
