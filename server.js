@@ -9,8 +9,17 @@ const express      = require('express');
 const path         = require('path');
 const session      = require('express-session');
 const pgSession    = require('connect-pg-simple')(session);
+const quietHours   = require('./lib/quietHours');
 const cookieParser = require('cookie-parser');
 const pool         = require('./db');
+// A lejárt sessionök beépített 15 perces takarítása KI — az éjjel is felébresztené
+// a Neon DB-t; helyette a csend-őrzött ütemező takarít (startAllSchedulers).
+const sessionStore = new pgSession({
+  pool: pool,
+  tableName: 'session',
+  createTableIfMissing: true,
+  pruneSessionInterval: false,
+});
 const log          = require('./lib/logger');
 const errorReporter = require('./lib/errorReporter');
 
@@ -170,11 +179,7 @@ if (process.env.NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
 }
 
 app.use(session({
-  store: new pgSession({
-    pool: pool,
-    tableName: 'session',
-    createTableIfMissing: true,
-  }),
+  store: sessionStore,
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
@@ -254,10 +259,21 @@ app.use((err, req, res, next) => {
 const schedulerLeader = require('./lib/schedulerLeader');
 const { startDocArchiveScheduler, startWaybillDocCheckScheduler, startBnrRatesScheduler, startIntakeScheduler, startExpiryScheduler, startGpsMileageScheduler, startMonthEndSnapshotScheduler, startServiceDueScheduler, startMonthlyReportScheduler, startEFacturaStatusScheduler, startTrialExpiryScheduler, startTrialReminderScheduler, startCancelReminderScheduler, startStatsReportScheduler, startPaymentDueScheduler, startPdfWorkspaceCleanup, startMorningDigestScheduler, startGpsDailyTrackScheduler, startChatHistoryCleanup, startGpsTrackHistoryScheduler, startStopMatchScheduler, startOrderRouteKmScheduler, startBorderAutoScheduler, startFuelLossScheduler } = require('./services/scheduler');
 function startAllSchedulers() {
+  // Hó-végi GPS snapshot: a hónap utolsó napján 23:00–23:59 kell futnia, ezért
+  // a csendes időn KÍVÜL marad (a tick DB-t csak ekkor kérdez).
+  startMonthEndSnapshotScheduler();
+  // Minden más ütemező éjjel (DB_QUIET_HOURS, alap 23–5) szünetel → a Neon elalszik.
+  quietHours.guardTimers(startQuietAwareSchedulers);
+}
+
+function startQuietAwareSchedulers() {
+  setInterval(() => {
+    try { sessionStore.pruneSessions((e) => { if (e) console.warn('Session-takarítás hiba:', e.message); }); }
+    catch (e) { console.warn('Session-takarítás hiba:', e.message); }
+  }, 30 * 60 * 1000);
   startIntakeScheduler();
   startExpiryScheduler();
   startGpsMileageScheduler();
-  startMonthEndSnapshotScheduler();   // hó-végi GPS km + üzemanyag-szint snapshot (23:59-hez legközelebbi olvasás)
   startServiceDueScheduler();         // km-/dátum-alapú szerviz-esedékesség riasztás (push + e-mail)
   startMonthlyReportScheduler();
   startEFacturaStatusScheduler();

@@ -14,6 +14,14 @@
 
 ---
 
+## 2026-12-02 — 🌙 Neon-költség: éjszakai csendes idő — 23:00–05:00 között az ütemezők szünetelnek, a DB elalszik (PR #693)
+- **Ok:** a Neon nov. 6–30. számlája $17,41 volt, ebből $17,31 compute (163 CU-óra / 600 óra ≈ folyamatos futás). A háttér-ütemezők (vezető-bérlet 30 mp, GPS-letöltés 1 perc, sok 3–15 perces kör, session-takarítás 15 perc) miatt a DB soha nem volt 5 percig csendben → a Neon sosem aludt el.
+- **`lib/quietHours.js`** (ÚJ): `DB_QUIET_HOURS` (alap `23-5`, Europe/Bucharest; `off` = kikapcsolva); `isQuiet`/`secondsUntilEnd`/`guardTimers` — a `startAllSchedulers` alatt létrehozott minden időzítő csendben kimarad (egy helyen, az ütemezők kódja érintetlen).
+- **`lib/schedulerLeader.js`:** csendben a vezető EGYSZER meghosszabbítja a bérletét a csend végéig (+5 perc), utána nem kérdez → reggel sincs két vezető.
+- **`server.js`:** a connect-pg-simple beépített 15 perces session-takarítása KI, helyette 30 perces csend-őrzött takarítás; a hó-végi GPS snapshot (utolsó nap 23:00–23:59) kivétel marad.
+- Várható hatás: ~25%-kal kevesebb Neon compute (~$20 → ~$15/hó). Felhasználói kérés éjjel is működik (felébreszti a DB-t); reggel az ütemezők pótolják a lemaradást.
+- Teszt: `tests/unit/quietHours.test.js` (+5). 2674 Jest zöld.
+
 ## 2026-11-30 — 📥 Csoportos irat-feltöltés: újrafuttatáskor a korábbi (rossz) tipp kizárva, a rendszer tovább keres (PR #692)
 - A kézi 🔄 Újrafuttatás / „Mind újrafuttatása" azt jelenti, hogy a rendszer tippje nem volt jó: a korábbi tipp (fuvar + irat-hely) az iratnál kizárt hely lesz (`waybill_doc_inbox.excluded`, `db/waybill-doc-inbox-excluded.sql`), a következő kör a többi hiányzó hely közül keres (`pickSlot` `excluded`), és a rossz tipp jelei „rossz" súlyt kapnak (`lib/docInbox.js` `learnRejected` → `learnFromDecision`). Valós Postgres 16-on ellenőrizve (kizárás egyszer kerül be, ismételt futtatásnál nem duplázódik).
 
