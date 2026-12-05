@@ -89,6 +89,16 @@ handlers.confirmGpsStopOffer = async function (req, res, args) {
     const arrEff = setArr || (s.arrived_at ? new Date(s.arrived_at).toISOString() : null);
     if (setDone && !arrEff) return _err(res, 'Lipsește ora sosirii');
     if (setDone && Date.parse(setDone) < Date.parse(arrEff)) return _err(res, 'Ora de terminare nu poate fi înainte de sosire');
+    // sorrend, mint a sofőr gombjánál: felrakó előtt nincs lerakás (a GPS-tipp sem ugorhat át állomást)
+    const all = (await pool.query(
+      `SELECT id, kind, seq_index, stop_index, arrived_at, done_at FROM order_stops
+        WHERE order_id = $1 AND company_id = $2
+        ORDER BY COALESCE(seq_index, 999999), (kind='pickup') DESC, stop_index`, [s.order_id, u.company_id])).rows;
+    const idx = all.findIndex((x) => String(x.id) === String(s.id));
+    if (idx > 0 && !offers.stopEligible(all, idx)) return _err(res, 'Confirmă mai întâi etapele anterioare (încărcarea).');
+    const prev = idx > 0 ? offers.prevDoneSec(all, idx) : null;
+    const first = Date.parse(setArr || setDone);
+    if (prev != null && isFinite(first) && first < (prev - 5 * 60) * 1000) return _err(res, 'Ora nu poate fi înainte de etapa anterioară');
     // a GPS-idő csak akkor „megerősített GPS-idő", ha a sofőr nem írta át
     const fromGps = a.edited !== true;
     const r = await pool.query(
@@ -120,7 +130,7 @@ handlers.confirmGpsStopOffer = async function (req, res, args) {
       const kindRo = s.kind === 'pickup' ? 'încărcare' : 'descărcare';
       const what = setDone ? (s.kind === 'pickup' ? 'a încărcat' : 'a descărcat') : 'a sosit la ' + kindRo;
       await sendPushToRole(u.company_id, ['Manager', 'Admin'], {
-        title: '🛰️ ' + what + ' (confirmat din GPS)',
+        title: '🛰️ ' + what + (fromGps ? ' (confirmat din GPS)' : ' (oră introdusă de șofer)'),
         body: (u.nume || u.email) + ' — ' + (s.fuvar_no || s.client || ('#' + s.order_id)) + ' (' + (Number(s.stop_index) + 1) + ')',
         icon: '/icon192.png', badge: '/icon192.png', tag: 'order-gps-offer-' + s.id, url: '/manager',
       });

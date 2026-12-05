@@ -14,6 +14,12 @@
 
 ---
 
+## 2026-12-05 — 🛰️ GPS-tipp: a felrakó nem ugorható át — sorrend, mint a sofőr gombjánál (PR #699)
+- **Hiba:** a GPS-tipp a 2 lerakóra adott találatot úgy, hogy közben a 2 felrakót átugrotta (a meg nem talált állomás „nem akasztotta meg" a későbbieket) — lerakót pedig felrakás nélkül nem lehet.
+- **Új szabály** (`lib/stopGpsOffers.js` `planOffers`, ugyanaz a sorrend, mint a sofőr állomás-gombjánál — `blocksStop` / `stopEligible`): ha egy későbbi állomás megtörtént (GPS-találat vagy gombnyomás), de egy korábbi — ami nélküle nem lehetne (felrakó, vagy nem a szabad sorrendű lerakó-blokkban) — nincs meg a GPS-ben, az a későbbi ELÉ kerül **kézi időmegadással** („Nincs meg a GPS-ben — mikor értél oda és mikor raktál fel?", `event:'manual'`). Ha semmi későbbi nem történt, a meg nem talált felrakó nem jön elő. Egymás utáni lerakók továbbra is szabad sorrendűek, ha minden felrakó kész.
+- **Sofőr-ablak** (`public/sofer-gps-tips.js`): a kézi tétel narancs kártya időmezőkkel + 💾 Mentés; az utána jövő tételek (ugyanazon a fuvaron) addig tiltva: „Előbb a fenti állomást rögzítsd." A kézi idő nem kap „GPS-ből megerősítve" jelet; az iroda értesítése „oră introdusă de șofer".
+- **Szerver-őr** (`confirmGpsStopOffer`): sorrenden kívüli állomás nem rögzíthető („Confirmă mai întâi etapele anterioare (încărcarea).") és az idő nem lehet az előző kötelező állomás kész-ideje előtt (`prevDoneSec`). A háttér-keresés push-a csak a valódi GPS-találatot számolja. i18n 7 új `sof.gt.*` (RO+HU), cache-bust `?v=20261205gpsseq`. **2779 Jest zöld** valós Postgres 16-tal (+11 új); valós DB-n végponttól végpontig ellenőrizve.
+
 ## 2026-12-05 — 🛂 Hiányzó határ-BELÉPÉS a GPS-ből + késve érkező GPS-pontok pótlása + csendes idő nem ejt ki futást (PR #698)
 - **Hiba (élesben):** a menetlevélen a kilépés (Borș II, 30.11.) megvolt, a hazatérés belépése NEM — pedig a kamion hazaért. Valós DB-n újrajátszva a régi kód pontosan ezt adta (csak „Ieșire", diurna 4 kinti / 1 benti a helyes 3 / 2 helyett).
 - **Ok 1 — a határfelismerő nem vitte tovább az ismert oldalt:** minden kör az aktuális adat elejéről döntötte el, hol a kamion. Ha a hazaút előtti napokról nincs GPS-pont (a nyomkövető külföldön roaming nélkül nem küld), az első romániai pontot „mindig is bent volt"-nak vette → a belépés elveszett. **Javítás:** `lib/borderAuto.js` `priorSide` — a kiinduló oldal a korábbi napok utolsó, a határtól távoli pontjából (≤ 10 nap), különben az utolsó automata átlépés irányából (`detectCrossings` `initialState` + `notBefore`).
