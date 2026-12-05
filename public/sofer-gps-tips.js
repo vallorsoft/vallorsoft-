@@ -5,12 +5,14 @@
 //  a sofőr nem nyomta meg a gombot. A sofőr elfogadja (úgy rögzül, mint a
 //  gombnyomás), javítja az időt, vagy elveti („Nem így volt").
 //  Szerver: handlers/stopGpsOffers.js. A „Később" 20 percre elhalasztja.
+//  A felső sáv 🛰️ ikonja (scan) kézzel is lefuttatja a keresést: friss GPS-
+//  pontokkal, és szól, ha nem talált semmit.
 // ============================================================
 (function () {
   'use strict';
   var SNOOZE_KEY = 'vs_gps_tips_snooze';
   var SNOOZE_MS = 20 * 60 * 1000;
-  var S = { items: [], loading: false, editKey: null, busy: false };
+  var S = { items: [], loading: false, editKey: null, busy: false, scanning: false };
 
   function _t(k, d) { try { var v = window.t ? window.t(k) : k; return (v && v !== k) ? v : (d || k); } catch (_) { return d || k; } }
   function _e(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -41,17 +43,47 @@
     try { var v = parseInt(sessionStorage.getItem(SNOOZE_KEY) || '0', 10); return v && Date.now() - v < SNOOZE_MS; } catch (_) { return false; }
   }
 
+  // Az ikon csak akkor látszik, ha a cégnél be van kapcsolva a funkció
+  function _btn() { return document.getElementById('gpsScanBtn'); }
+  function _setEnabled(r) {
+    var b = _btn(); if (!b || !r || !r.ok) return;
+    b.style.display = r.enabled === false ? 'none' : '';
+  }
+  function _open(items) {
+    S.items = items;
+    S.editKey = null;
+    render();
+    var m = _modal(); if (m) m.style.display = 'flex';
+  }
+
   function load(force) {
-    if (S.loading || _isOpen() || (!force && _snoozed())) return;
+    if (S.loading || S.scanning || _isOpen() || (!force && _snoozed())) return;
     S.loading = true;
     _gas('getMyGpsStopOffers').then(function (r) {
       S.loading = false;
+      _setEnabled(r);
       if (!r || !r.ok || !r.items || !r.items.length) return;
-      S.items = r.items;
-      S.editKey = null;
-      render();
-      var m = _modal(); if (m) m.style.display = 'flex';
+      _open(r.items);
     }).catch(function () { S.loading = false; });
+  }
+
+  // Kézi keresés a 🛰️ ikonnal: friss GPS-pontok + kivárt geokódolás; a „Később"
+  // halasztást figyelmen kívül hagyja, és szól, ha nem talált semmit.
+  function scan() {
+    if (S.scanning) return;
+    S.scanning = true;
+    var b = _btn();
+    if (b) { b.classList.add('busy'); b.disabled = true; }
+    _toast(_t('sof.gt.scanning', 'Caut în GPS…'), 'info');
+    var done = function () { S.scanning = false; if (b) { b.classList.remove('busy'); b.disabled = false; } };
+    _gas('getMyGpsStopOffers', [{ manual: true }]).then(function (r) {
+      done();
+      if (!r || !r.ok) return _toast((r && r.err) || 'Eroare', 'err');
+      if (r.enabled === false) return _toast(_t('sof.gt.off', 'Funcția nu este activă la firma ta.'), 'err');
+      try { sessionStorage.removeItem(SNOOZE_KEY); } catch (_) {}
+      if (!r.items || !r.items.length) return _toast(_t('sof.gt.none', 'Nu am găsit nimic nou în GPS.'), 'ok');
+      _open(r.items);
+    }).catch(function () { done(); _toast('Eroare de rețea', 'err'); });
   }
 
   function close() { var m = _modal(); if (m) m.style.display = 'none'; }
@@ -143,7 +175,7 @@
     }).catch(function () { S.busy = false; _toast('Eroare de rețea', 'err'); });
   }
 
-  window.SoferGpsTips = { load: load, close: close, later: later, ok: ok, edit: edit, cancelEdit: cancelEdit, saveEdit: saveEdit, no: no };
+  window.SoferGpsTips = { load: load, scan: scan, close: close, later: later, ok: ok, edit: edit, cancelEdit: cancelEdit, saveEdit: saveEdit, no: no };
   // A telefonos vissza-gomb (sofer.js _SOF_MODALS) ezt hívja
   window.soferGpsTipsClose = function () {
     if (S.editKey) { S.editKey = null; return render(); }

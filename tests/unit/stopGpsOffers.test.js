@@ -1,5 +1,6 @@
 // A sofőrnek a GPS-naplóból felajánlott érkezés / felrakás / lerakás
 jest.mock('../../db', () => require('../helpers/db-mock').pool);
+jest.mock('../../services/push', () => ({ sendPushToEmail: jest.fn(async () => {}), sendPushToRole: jest.fn(async () => {}) }));
 const { pool, rows, reset } = require('../helpers/db-mock');
 const go = require('../../lib/stopGpsOffers');
 
@@ -170,5 +171,227 @@ describe('handlers/stopGpsOffers', () => {
     const r = await call('dismissGpsStopOffer', drv, { stop_id: 5, event: 'x', visit_from: T0 });
     expect(r.ok).toBe(false);
     expect(pool.query).not.toHaveBeenCalled();
+  });
+});
+
+// ── Háttér-keresés: lerakási nap 18:00, másnap 08:00 és 18:00 ──
+// SQL-alapú mock: a lekérdezés szövege dönti el a választ (a sorrend nem számít)
+function sqlRouter(routes) {
+  pool.query.mockImplementation(async (sql, params) => {
+    for (const [re, fn] of routes) if (re.test(sql)) return typeof fn === 'function' ? fn(sql, params) : fn;
+    return rows([]);
+  });
+}
+
+describe('scanSlots / dueSlots', () => {
+  test('a tervezett lerakási nap 18:00, másnap 08:00 és 18:00 (helyi idő)', () => {
+    expect(go.scanSlots('2026-12-05').map((t) => new Date(t).toISOString())).toEqual([
+      '2026-12-05T16:00:00.000Z', '2026-12-06T06:00:00.000Z', '2026-12-06T16:00:00.000Z']);
+  });
+  test('nyári / téli időszámítás váltásakor is helyi idő szerint', () => {
+    expect(go.scanSlots('2026-03-28').map((t) => new Date(t).toISOString())).toEqual([
+      '2026-03-28T16:00:00.000Z', '2026-03-29T05:00:00.000Z', '2026-03-29T15:00:00.000Z']);
+    expect(go.scanSlots('2026-10-24').map((t) => new Date(t).toISOString())).toEqual([
+      '2026-10-24T15:00:00.000Z', '2026-10-25T06:00:00.000Z', '2026-10-25T16:00:00.000Z']);
+  });
+  test('esedékes: az időpont után 3 órán belül; előtte és utána nem', () => {
+    const [s1, s2] = go.scanSlots('2026-12-05');
+    expect(go.dueSlots('2026-12-05', s1 - 60000)).toEqual([]);
+    expect(go.dueSlots('2026-12-05', s1)).toEqual([s1]);
+    expect(go.dueSlots('2026-12-05', s1 + 2 * 3600e3)).toEqual([s1]);
+    expect(go.dueSlots('2026-12-05', s1 + 3 * 3600e3)).toEqual([]);
+    expect(go.dueSlots('2026-12-05', s2 + 30 * 60000)).toEqual([s2]);
+  });
+  test('összesen pontosan 3 időpont', () => {
+    expect(go.SCAN_SLOTS.length).toBe(3);
+  });
+});
+
+describe('dueScanJobs', () => {
+  beforeEach(() => reset());
+  test('sofőrönként + időpontonként csoportosít, a már lefutottat kihagyja', async () => {
+    const now = go.scanSlots('2026-12-05')[0] + 10 * 60000;   // dec. 5. 18:10
+    sqlRouter([
+      [/FROM orders o\s+JOIN order_stops/, (sql, p) => {
+        expect(p).toEqual(['2026-12-04', '2026-12-05']);
+        expect(sql).toMatch(/s\.kind = 'delivery' AND s\.done_at IS NULL/);
+        return rows([
+          { company_id: 7, order_id: 'O1', email: 'a@b.ro', day: '2026-12-05' },
+          { company_id: 7, order_id: 'O2', email: 'a@b.ro', day: '2026-12-05' },
+          { company_id: 7, order_id: 'O3', email: 'c@d.ro', day: '2026-12-05' },
+          { company_id: 7, order_id: 'O4', email: 'c@d.ro', day: '2026-12-04' },   // dec. 4 → 3. időpont: dec. 5. 18:00
+          { company_id: 7, order_id: 'O5', email: 'e@f.ro', day: '2026-12-04' }]);
+      }],
+      [/FROM stop_gps_offer_scans/, rows([
+        { order_id: 'O3', slot_at: new Date(go.scanSlots('2026-12-05')[0]) },
+        { order_id: 'O5', slot_at: new Date(go.scanSlots('2026-12-04')[2]) }])],
+    ]);
+    const jobs = await go.dueScanJobs(now);
+    const s = go.scanSlots('2026-12-05')[0];
+    expect(go.scanSlots('2026-12-04')[2]).toBe(s);
+    expect(jobs).toEqual([
+      { company_id: 7, email: 'a@b.ro', slot: s, orderIds: ['O1', 'O2'], days: { O1: '2026-12-05', O2: '2026-12-05' } },
+      { company_id: 7, email: 'c@d.ro', slot: s, orderIds: ['O4'], days: { O4: '2026-12-04' } }]);
+  });
+  test('nincs esedékes fuvar → nem kérdez tovább', async () => {
+    sqlRouter([[/FROM orders o\s+JOIN order_stops/, rows([])]]);
+    expect(await go.dueScanJobs(Date.now())).toEqual([]);
+    expect(pool.query).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('runScan', () => {
+  const push = require('../../services/push');
+  const day = '2026-12-01';
+  const slot = () => go.scanSlots(day)[0];
+  const pts = track([[30, A[0], A[1], 0], [20, A[0], A[1], 60], [40, B[0], B[1], 0], [5, B[0], B[1], 60]]);
+  const stops = [
+    { id: 1, kind: 'pickup', stop_index: 0, seq_index: 0, loc: 'Arad', firma: 'X', data: day, arrived_at: at(1), done_at: at(29), actual_lat: A[0], actual_lng: A[1], match_status: 'auto' },
+    { id: 2, kind: 'delivery', stop_index: 0, seq_index: 1, loc: 'Timișoara', firma: 'Y', data: day, arrived_at: null, done_at: null, actual_lat: B[0], actual_lng: B[1], match_status: 'auto' }];
+  const job = () => ({ company_id: 7, email: 'a@b.ro', slot: slot(), orderIds: ['O1'], days: { O1: day } });
+  beforeEach(() => { reset(); push.sendPushToEmail.mockClear(); });
+
+  function routes(claimCount) {
+    const upd = [];
+    sqlRouter([
+      [/INSERT INTO stop_gps_offer_scans/, (sql, p) => { expect(p.slice(0, 3)).toEqual([7, 'O1', day]); return { rows: claimCount ? [{ id: 1 }] : [], rowCount: claimCount }; }],
+      [/UPDATE stop_gps_offer_scans/, (sql, p) => { upd.push(p); return { rows: [], rowCount: 1 }; }],
+      [/FROM stop_match_settings/, rows([])],
+      [/FROM orders\s/, (sql, p) => { expect(p[2]).toEqual(['O1']); return rows([{ id: 'O1', fuvar_no: 'CMD-2026-0001', rendszam_camion: 'B 104 VLR', created_at: '2026-11-30T10:00:00Z', data_incarcare: day }]); }],
+      [/FROM order_stops/, rows(stops)],
+      [/FROM gps_track_days/, rows([{ points_json: JSON.stringify(pts) }])],
+    ]);
+    return upd;
+  }
+
+  test('talált ajánlat → rögzíti és push-t küld a sofőrnek (románul)', async () => {
+    const upd = routes(1);
+    const r = await go.runScan(job(), slot() + 5 * 60000);
+    expect(r).toEqual({ found: 1 });
+    expect(upd[0].slice(0, 3)).toEqual([7, 'O1', 1]);
+    expect(push.sendPushToEmail).toHaveBeenCalledTimes(1);
+    const [emails, payload, cid] = push.sendPushToEmail.mock.calls[0];
+    expect(emails).toEqual(['a@b.ro']);
+    expect(cid).toBe(7);
+    expect(payload.title).toBe('🛰️ Verifică etapele din GPS');
+    expect(payload.body).toBe('Am găsit în GPS 1 etapă nemarcată (CMD-2026-0001). Deschide aplicația și confirmă.');
+    expect(payload.url).toBe('/sofer');
+  });
+
+  test('ugyanaz az időpont másodszor nem fut (foglalás ütközik)', async () => {
+    routes(0);
+    expect(await go.runScan(job(), slot() + 5 * 60000)).toEqual({ found: 0, skipped: true });
+    expect(push.sendPushToEmail).not.toHaveBeenCalled();
+    expect(pool.query.mock.calls.every(([sql]) => /INSERT INTO stop_gps_offer_scans/.test(sql))).toBe(true);
+  });
+
+  test('nincs találat → nincs push, de az időpont lefutottnak számít', async () => {
+    const upd = routes(1);
+    stops[1].done_at = at(90); stops[1].arrived_at = at(51);
+    try {
+      expect(await go.runScan(job(), slot() + 5 * 60000)).toEqual({ found: 0 });
+      expect(upd[0][2]).toBe(0);
+      expect(push.sendPushToEmail).not.toHaveBeenCalled();
+    } finally { stops[1].done_at = null; stops[1].arrived_at = null; }
+  });
+
+  test('push-szöveg több ajánlatnál', () => {
+    const p = go.scanPushPayload([{ fuvar_no: 'A1' }, { fuvar_no: 'A1' }, { fuvar_no: 'B2' }]);
+    expect(p.body).toBe('Am găsit în GPS 3 etape nemarcate (A1, B2). Deschide aplicația și confirmă.');
+  });
+});
+
+describe('kézi keresés (🛰️ ikon)', () => {
+  const h = require('../../handlers/stopGpsOffers');
+  const drv = { pozicio: 'Sofer', company_id: 7, email: 'k@b.ro', nume: 'Ion' };
+  const call = (arg) => new Promise((ok) => h.getMyGpsStopOffers({ session: { user: drv }, headers: {}, ip: '1' }, { json: (b) => ok(b.result) }, [arg]));
+  beforeEach(() => { reset(); h._manualLimiter._reset(); });
+
+  test('kikapcsolt funkció → enabled:false, nem keres', async () => {
+    sqlRouter([[/FROM stop_match_settings/, rows([{ auto_events: false }])]]);
+    const r = await call({ manual: true });
+    expect(r).toEqual({ ok: true, enabled: false, items: [] });
+    expect(pool.query.mock.calls.some(([sql]) => /FROM orders/.test(sql))).toBe(false);
+  });
+
+  test('kézi keresés friss GPS-t kér (a CargoTrack-kulcsot keresi), sima betöltés nem', async () => {
+    sqlRouter([]);
+    await call({ manual: true });
+    expect(pool.query.mock.calls.filter(([sql]) => /FROM orders/.test(sql)).length).toBe(1);
+    reset();
+    sqlRouter([[/FROM orders\s/, rows([{ id: 'O9', fuvar_no: null, rendszam_camion: 'CV01ABC', created_at: '2026-12-01T00:00:00Z', data_incarcare: null }])]]);
+    await call({ manual: true });
+    expect(pool.query.mock.calls.some(([sql]) => /provider='cargotrack'/.test(sql))).toBe(true);
+    reset(); h._manualLimiter._reset();
+    sqlRouter([[/FROM orders\s/, rows([{ id: 'O8', fuvar_no: null, rendszam_camion: 'CV02ABC', created_at: '2026-12-01T00:00:00Z', data_incarcare: null }])]]);
+    await call({});
+    expect(pool.query.mock.calls.some(([sql]) => /provider='cargotrack'/.test(sql))).toBe(false);
+  });
+
+  test('fojtás: 10 percen belül legfeljebb 6 kézi keresés', async () => {
+    sqlRouter([]);
+    for (let i = 0; i < 6; i++) expect((await call({ manual: true })).ok).toBe(true);
+    const r = await call({ manual: true });
+    expect(r.ok).toBe(false);
+    expect(r.err).toMatch(/Prea multe căutări/);
+    expect((await call({})).ok).toBe(true);   // a sima betöltést nem fojtja
+  });
+
+  test('a fojtó nem RPC (nem-enumerable)', () => {
+    expect(Object.keys(h)).not.toContain('_manualLimiter');
+  });
+});
+
+describe('sofőr kliens: 🛰️ ikon (sofer-gps-tips.js)', () => {
+  const vm = require('vm');
+  const fs = require('fs');
+  const path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '../../public/sofer-gps-tips.js'), 'utf8');
+
+  function boot(result) {
+    const els = {};
+    const el = (id) => els[id] || (els[id] = { id, style: {}, innerHTML: '', disabled: false,
+      classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, contains(c) { return this._s.has(c); } } });
+    const toasts = [];
+    const calls = [];
+    const store = { vs_gps_tips_snooze: String(Date.now()) };
+    const win = {
+      t: (k) => k, toast: (m, k) => toasts.push([m, k]),
+      fetch: (url, o) => { calls.push(JSON.parse(o.body)); return Promise.resolve({ json: () => Promise.resolve({ result: result }) }); },
+    };
+    const ctx = { window: win, document: { getElementById: el }, sessionStorage: {
+      getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } },
+      fetch: win.fetch, setTimeout, Date, String, parseInt };
+    vm.createContext(ctx);
+    vm.runInContext(src, ctx);
+    return { api: win.SoferGpsTips, el, toasts, calls, store };
+  }
+  const tick = () => new Promise((r) => setImmediate(r));
+
+  test('nincs találat → „nem találtam" üzenet, kézi jelzővel kér', async () => {
+    const b = boot({ ok: true, enabled: true, items: [] });
+    b.api.scan();
+    expect(b.el('gpsScanBtn').disabled).toBe(true);
+    await tick(); await tick();
+    expect(b.calls[0]).toEqual({ functionName: 'getMyGpsStopOffers', arguments: [{ manual: true }] });
+    expect(b.toasts.pop()).toEqual(['Nu am găsit nimic nou în GPS.', 'ok']);
+    expect(b.el('gpsScanBtn').disabled).toBe(false);
+  });
+
+  test('találat → a halasztás ellenére megnyílik az ablak', async () => {
+    const b = boot({ ok: true, enabled: true, items: [{ stop_id: 2, kind: 'delivery', event: 'both',
+      arrive: '2026-12-01T07:00:00Z', done: '2026-12-01T08:00:00Z', visit_from: 1, loc: 'Timișoara' }] });
+    b.api.scan();
+    await tick(); await tick();
+    expect(b.el('gpsTipModal').style.display).toBe('flex');
+    expect(b.el('gtBody').innerHTML).toMatch(/Timișoara/);
+    expect(b.store.vs_gps_tips_snooze).toBeUndefined();
+  });
+
+  test('kikapcsolt funkció → az ikon elrejtődik a betöltéskor', async () => {
+    const b = boot({ ok: true, enabled: false, items: [] });
+    b.api.load(true);
+    await tick(); await tick();
+    expect(b.el('gpsScanBtn').style.display).toBe('none');
   });
 });

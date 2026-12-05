@@ -1705,6 +1705,37 @@ function roundSize(queued, base, max) {
   return Math.max(base, Math.min(max, q));
 }
 
+// ── A sofőrnek felajánlott érkezés / felrakás / lerakás: háttér-keresés ──
+// A tervezett lerakási nap (D) után összesen 3-szor: D 18:00, D+1 08:00, D+1 18:00
+// (Europe/Bucharest). Ha a GPS-ben talál elfelejtett állomást, push-t küld a
+// sofőrnek (románul); rögzíteni továbbra is csak a sofőr jóváhagyása rögzít.
+// DB-t csak az időpontok utáni 3 órás ablakban kérdez (08–11, 18–21), egyébként alszik.
+function startGpsOfferScanScheduler() {
+  const offers = require('../lib/stopGpsOffers');
+  const MIN = Math.max(5, parseInt(process.env.GPS_OFFER_SCAN_INTERVAL_MIN, 10) || 10);
+  const BUDGET_MS = 6 * 60 * 1000;
+  const hourFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Bucharest', hour: '2-digit', hourCycle: 'h23' });
+  const windowHours = new Set();
+  const winH = Math.ceil(offers.SCAN_WINDOW_MS / 3600000);
+  for (const [, h] of offers.SCAN_SLOTS) for (let i = 0; i < winH; i++) windowHours.add((h + i) % 24);
+  let running = false;
+  async function tick() {
+    if (running) return;
+    const hour = parseInt(hourFmt.format(new Date()), 10);
+    if (!windowHours.has(hour)) return;
+    running = true;
+    try {
+      const r = await offers.runDueScans(Date.now(), BUDGET_MS);
+      if (r.ran) console.log('[GpsOffers] háttér-keresés:', r.ran, 'sofőr /', r.found, 'ajánlat');
+    } catch (e) {
+      if (!(e && (e.code === '42P01' || e.code === '42703'))) console.warn('[GpsOffers] ütemező hiba', e.message);
+    } finally { running = false; }
+  }
+  setTimeout(tick, 90 * 1000);
+  setInterval(tick, MIN * 60 * 1000);
+  console.log('[GpsOffers] Háttér-keresés aktív (lerakási nap 18:00, másnap 08:00 és 18:00).');
+}
+
 function startStopMatchScheduler() {
   const runner = require('../lib/stopMatchRunner');
   const { featureEnabled } = require('../lib/featureEnabled');
@@ -2041,7 +2072,7 @@ function startDocArchiveScheduler() {
   setInterval(tick, 60 * 60 * 1000);
 }
 
-module.exports = { startDocArchiveScheduler, startWaybillDocCheckScheduler, startBnrRatesScheduler, startIntakeScheduler, startExpiryScheduler, startGpsMileageScheduler, startMonthEndSnapshotScheduler, startServiceDueScheduler, startMonthlyReportScheduler, startEFacturaStatusScheduler, startTrialExpiryScheduler, startTrialReminderScheduler, startCancelReminderScheduler, startStatsReportScheduler, startPaymentDueScheduler, startPdfWorkspaceCleanup, startMorningDigestScheduler, startGpsDailyTrackScheduler, startChatHistoryCleanup, startGpsTrackHistoryScheduler, startStopMatchScheduler, startOrderRouteKmScheduler, startBorderAutoScheduler, startFuelLossScheduler };
+module.exports = { startDocArchiveScheduler, startWaybillDocCheckScheduler, startBnrRatesScheduler, startIntakeScheduler, startExpiryScheduler, startGpsMileageScheduler, startMonthEndSnapshotScheduler, startServiceDueScheduler, startMonthlyReportScheduler, startEFacturaStatusScheduler, startTrialExpiryScheduler, startTrialReminderScheduler, startCancelReminderScheduler, startStatsReportScheduler, startPaymentDueScheduler, startPdfWorkspaceCleanup, startMorningDigestScheduler, startGpsDailyTrackScheduler, startChatHistoryCleanup, startGpsTrackHistoryScheduler, startStopMatchScheduler, startGpsOfferScanScheduler, startOrderRouteKmScheduler, startBorderAutoScheduler, startFuelLossScheduler };
 // Belső segédek (nem ütemezők) — a lib/* riasztók is ezeket használják
 Object.defineProperty(module.exports, '_emailAlertToAdmins', { enumerable: false, value: _emailAlertToAdmins });
 Object.defineProperty(module.exports, '_roundSize', { enumerable: false, value: roundSize });
