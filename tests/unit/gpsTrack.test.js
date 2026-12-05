@@ -236,3 +236,62 @@ describe('backfillDays (előzmény-visszatöltés)', () => {
     expect(pool.query.mock.calls.some((c) => /INSERT INTO gps_track_days/.test(c[0]))).toBe(false);
   });
 });
+
+
+describe('késve érkező pontok pótlása (healSuspicious / healOne)', () => {
+  const { pool, rows, reset } = require('../helpers/db-mock');
+  const day = '2026-12-03';
+  const ds = gt.dayStartMs(day) / 1000;
+  beforeEach(() => { reset(); ct.getCoordinates.mockReset(); });
+
+  test('üres nap, menet közbeni kiesés, menet közben véget érő adat = gyanús; álló kamion éjszakai csendje nem', () => {
+    expect(gt.healSuspicious([], day)).toBe(true);
+    // 08:00–08:30 menet, 2 óra semmi, közben 40 km-t ment
+    const hole = [[ds + 8 * 3600, 46.0, 21.0, 70], [ds + 8.5 * 3600, 46.05, 21.0, 70], [ds + 10.5 * 3600, 46.4, 21.0, 70], [ds + 23.9 * 3600, 46.4, 21.0, 0]];
+    expect(gt.healSuspicious(hole, day)).toBe(true);
+    // 18:00-kor menet közben ér véget az adat
+    expect(gt.healSuspicious([[ds + 60, 46, 21, 0], [ds + 18 * 3600, 46.1, 21, 75]], day)).toBe(true);
+    // éjszaka álló kamion: hosszú szünet, de nem mozdult; a nap végén áll
+    const ok = [[ds + 60, 46, 21, 0], [ds + 6 * 3600, 46, 21, 0]];
+    for (let i = 1; i <= 6; i++) ok.push([ds + 6 * 3600 + i * 600, 46 + i * 0.05, 21, 60]);   // 10 percenként menet
+    ok.push([ds + 20 * 3600, 46.3, 21, 0]);
+    expect(gt.healSuspicious(ok, day)).toBe(false);
+  });
+
+  test('hiányos nap: újraletölti a teljes napot, hozzáfésüli az új pontokat, a számláló lép', async () => {
+    const old = [[ds + 8 * 3600, 46.0, 21.0, 70, 1], [ds + 9 * 3600, 46.5, 21.0, 70, 1]];
+    const q = [];
+    pool.query.mockImplementation(async (sql, p) => {
+      q.push([sql, p]);
+      if (/SELECT day::text AS day, points_json, point_count FROM gps_track_days/.test(sql)) {
+        expect(p[0]).toBe(7); expect(p[1]).toBe('B104VLR');
+        return rows([{ day, points_json: JSON.stringify(old), point_count: 2 }]);
+      }
+      if (/SELECT points_json FROM gps_track_days/.test(sql)) return rows([{ points_json: JSON.stringify(old) }]);
+      return rows([]);
+    });
+    // a késve feltöltött pont: 08:30-kor, félúton
+    ct.getCoordinates.mockImplementation(async (k, obj, a, b) => ({
+      items: Date.parse(a) <= Date.parse(new Date((ds + 8.5 * 3600) * 1000).toISOString()) && Date.parse(b) > (ds + 8.5 * 3600) * 1000
+        ? [{ datetime: new Date((ds + 8.5 * 3600) * 1000).toISOString(), position: { latitude: 46.25, longitude: 21.0, speed: 72 } }] : [],
+      continuation_token: null }));
+    const r = await gt.healOne(7, 'key', 'B104VLR', 'OBJ', Date.parse('2026-12-05T10:00:00Z'), { pauseMs: 0 });
+    expect(r).toEqual({ day, suspicious: true, before: 2, after: 3 });
+    expect(q.some(([sql]) => /INSERT INTO gps_track_days/.test(sql))).toBe(true);
+    expect(q.find(([sql]) => /heal_count = COALESCE\(heal_count, 0\) \+ 1/.test(sql))[1]).toEqual([7, 'B104VLR', day]);
+  });
+
+  test('rendben lévő nap: nincs letöltés, többé nem nézzük; nincs esedékes nap → null', async () => {
+    const ok = [[ds + 60, 46, 21, 0], [ds + 20 * 3600, 46.0005, 21, 0]];
+    pool.query.mockImplementation(async (sql) => (/points_json, point_count/.test(sql)
+      ? rows([{ day, points_json: JSON.stringify(ok), point_count: 2 }]) : rows([])));
+    const r = await gt.healOne(7, 'key', 'B104VLR', 'OBJ', Date.parse('2026-12-05T10:00:00Z'));
+    expect(r.suspicious).toBe(false);
+    expect(ct.getCoordinates).not.toHaveBeenCalled();
+    const upd = pool.query.mock.calls.find(([sql]) => /SET heal_count=\$4/.test(sql));
+    expect(upd[1]).toEqual([7, 'B104VLR', day, gt.HEAL_STEPS_H.length]);
+    reset();
+    pool.query.mockResolvedValue(rows([]));
+    expect(await gt.healOne(7, 'key', 'B104VLR', 'OBJ', Date.now())).toBeNull();
+  });
+});

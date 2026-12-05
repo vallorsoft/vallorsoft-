@@ -1595,6 +1595,12 @@ function startGpsTrackHistoryScheduler() {
       const pts = await gt.fetchRange(apiKey, objectId, ds, de);
       await gt.mergeDay(cid, plate, objectId, r.day, pts, de, true);
     }
+    // késve feltöltött pontok (külföld / térerő nélkül tárolt adat): a friss, hiányos
+    // napok ritkuló ütemű újraletöltése — tickenként járművenként egy nap
+    try {
+      const h = await gt.healOne(cid, apiKey, plate, objectId, now);
+      if (h && h.after > h.before) console.log('[GpsTrack] Késve érkezett pontok pótolva', plate, h.day, h.before, '→', h.after);
+    } catch (e) { if (!(e && e.code === '42703')) console.warn('[GpsTrack] pótlás hiba', plate, e.message); }
     // az előzmény-visszatöltést a külön, percenként futó letöltő-kör végzi (lent)
     // régi formátumú napok (tartály-szint nélkül): tickenként 2, a legfrissebbek elöl
     try {
