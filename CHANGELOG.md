@@ -14,6 +14,15 @@
 
 ---
 
+## 2026-12-05 — 🛰️ Elfelejtett állomás-gomb: a régi GPS-pótlás törölve, helyette élő GPS-tipp a sofőrnek (PR #694)
+- **Ok:** a régi rendszer (`lib/stopAutoEvents.js` + `handlers/stopAutoEvents.js` + `public/sofer-auto-stops.js`) a cím-felismerő ütemező eredményéből a sofőr HELYETT írta be a `done_at`-ot, és csak utólag mutatta meg — sok kapuval (3-ból 2 szavazat, „biztos" státusz, végellenőrzés + visszavonás, „még ott áll" / „túl friss" stb.). A gyakorlatban szinte soha nem jelent meg semmi a sofőrnek.
+- **Teljesen törölve:** a fenti 3 fájl + `#autoStopModal`, a `stopMatchRunner` óránkénti „gomb-keresés" sora (`PRESS_DUE_SQL`) és a pótlás-hívás, a lezárt fuvar időjavítása (`reviewClosed`), az admin „⏸ miért nem írtuk be" / „🤖 automatikus" jelvények, ~47 i18n-kulcs és a hozzájuk tartozó tesztek.
+- **Új `lib/stopGpsOffers.js`:** élőben számol, amikor a sofőr megnyitja az appot — a vontató `gps_track_days` pontsorából megállásokat képez (≥ 5 perc, 200 m-en belül; gyújtás-ki adathiány is állás), és az állomás helye körül (felismert GPS-pont 500 m, különben a geokódolt cím 2,5 km — csak cache, a hiányzót háttérben geokódolja) látogatást keres. Sorrendben halad (előző kész után; egy későbbi gombnyomás felső korlát; ismétlődő helyen a későbbi látogatás), a tervezett nap előtt legfeljebb 1 nappal. Ha a kamion épp ott áll, csak az érkezést ajánlja.
+- **Új `handlers/stopGpsOffers.js`:** `getMyGpsStopOffers` / `confirmGpsStopOffer` (jóváhagyás = gombnyomás: csak üres mezőt tölt, státusz-léptetés In Curs / Finalizat, push, audit) / `dismissGpsStopOffer` („Nem így volt" → `stop_gps_offer_dismiss`, az a látogatás többé nem jön fel).
+- **Sofőr UI:** `public/sofer-gps-tips.js` + `#gpsTipModal` — „✓ Da, corect" / „⏱ Corectez ora" / „✕ Nu a fost așa", „Mai târziu" 20 percre halaszt.
+- **Migráció `db/zzzz-stop-gps-offers.sql`:** `order_stops.gps_confirmed_at` (a menetlevél / GPS-időjavítás ezt tekinti megbízható időnek), a régi jóváhagyott beírások átvezetve, a még át nem nézett régi beírások a folyamatban lévő fuvarokon visszavonva (az új rendszer felajánlja őket).
+- `loadPoints` → `lib/gpsTrack.js`. Cache-bust `?v=20261205gpstip`. **2727 Jest zöld** valós Postgres 16-tal (+20 új), végponttól végpontig valós DB-n ellenőrizve.
+
 ## 2026-12-02 — 🌙 Neon-költség: éjszakai csendes idő — 23:00–05:00 között az ütemezők szünetelnek, a DB elalszik (PR #693)
 - **Ok:** a Neon nov. 6–30. számlája $17,41 volt, ebből $17,31 compute (163 CU-óra / 600 óra ≈ folyamatos futás). A háttér-ütemezők (vezető-bérlet 30 mp, GPS-letöltés 1 perc, sok 3–15 perces kör, session-takarítás 15 perc) miatt a DB soha nem volt 5 percig csendben → a Neon sosem aludt el.
 - **`lib/quietHours.js`** (ÚJ): `DB_QUIET_HOURS` (alap `23-5`, Europe/Bucharest; `off` = kikapcsolva); `isQuiet`/`secondsUntilEnd`/`guardTimers` — a `startAllSchedulers` alatt létrehozott minden időzítő csendben kimarad (egy helyen, az ütemezők kódja érintetlen).
