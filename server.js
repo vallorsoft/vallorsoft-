@@ -257,7 +257,7 @@ app.use((err, req, res, next) => {
 // e-mailek/push-ok/IMAP-feldolgozás), és csak a DB-migrációk UTÁN indulnak
 // (friss deploynál az első tick ne fusson hiányzó táblába). lib/schedulerLeader.js
 const schedulerLeader = require('./lib/schedulerLeader');
-const { startDocArchiveScheduler, startWaybillDocCheckScheduler, startBnrRatesScheduler, startIntakeScheduler, startExpiryScheduler, startGpsMileageScheduler, startMonthEndSnapshotScheduler, startServiceDueScheduler, startMonthlyReportScheduler, startEFacturaStatusScheduler, startTrialExpiryScheduler, startTrialReminderScheduler, startCancelReminderScheduler, startStatsReportScheduler, startPaymentDueScheduler, startPdfWorkspaceCleanup, startMorningDigestScheduler, startGpsDailyTrackScheduler, startChatHistoryCleanup, startGpsTrackHistoryScheduler, startStopMatchScheduler, startOrderRouteKmScheduler, startBorderAutoScheduler, startFuelLossScheduler } = require('./services/scheduler');
+const { startDocArchiveScheduler, startWaybillDocCheckScheduler, startBnrRatesScheduler, startIntakeScheduler, startExpiryScheduler, startGpsMileageScheduler, startMonthEndSnapshotScheduler, startServiceDueScheduler, startMonthlyReportScheduler, startEFacturaStatusScheduler, startTrialExpiryScheduler, startTrialReminderScheduler, startCancelReminderScheduler, startStatsReportScheduler, startPaymentDueScheduler, startPdfWorkspaceCleanup, startMorningDigestScheduler, startGpsDailyTrackScheduler, startChatHistoryCleanup, startGpsTrackHistoryScheduler, startStopMatchScheduler, startGpsOfferScanScheduler, startOrderRouteKmScheduler, startBorderAutoScheduler, startFuelLossScheduler } = require('./services/scheduler');
 function startAllSchedulers() {
   // Hó-végi GPS snapshot: a hónap utolsó napján 23:00–23:59 kell futnia, ezért
   // a csendes időn KÍVÜL marad (a tick DB-t csak ekkor kérdez).
@@ -291,6 +291,7 @@ function startQuietAwareSchedulers() {
   startDocArchiveScheduler();        // éves dokumentum-archívum: figyelmeztetés + régi csomagok törlése
   startWaybillDocCheckScheduler();   // menetlevél dokumentum-csomag ellenőrzése (helyben)
   startStopMatchScheduler();         // tényleges fel-/lerakási címek a GPS-ből (csak Admin/Manager látja)
+  startGpsOfferScanScheduler();      // elfelejtett állomás-gomb: GPS-keresés a lerakási nap 18:00 / másnap 08:00 / 18:00 → push a sofőrnek
   startOrderRouteKmScheduler();      // fuvar teljes km (minden állomás, üres km is) + menetlevél Plecare→Sosire
   require('./services/companyBackup').startCompanyBackupScheduler(); // cégenkénti éjszakai mentés (Cloudflare R2)
   require('./services/systemBackup').startSystemBackupScheduler();   // TELJES rendszer-mentés (havi teljes + éjszakai változások, R2)

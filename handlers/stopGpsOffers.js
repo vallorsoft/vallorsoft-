@@ -1,7 +1,9 @@
 // ============================================================
 //  handlers/stopGpsOffers.js — A GPS-naplóból felajánlott érkezés /
 //  felrakás / lerakás a SOFŐR felületén (lib/stopGpsOffers).
-//    getMyGpsStopOffers   — a sofőr aktív fuvarjainak ajánlatai (élőben számolva)
+//    getMyGpsStopOffers   — a sofőr aktív fuvarjainak ajánlatai (élőben számolva);
+//                           { manual:true } = a felső sáv 🛰️ ikonja: friss GPS-pontok
+//                           letöltése + a hiányzó címek kivárt geokódolása (fojtva)
 //    confirmGpsStopOffer  — elfogadás (opcionálisan javított idővel) → úgy rögzül,
 //                           mintha a sofőr megnyomta volna a gombot
 //    dismissGpsStopOffer  — „Nem így volt" → ez a látogatás többé nem jön fel
@@ -11,10 +13,13 @@
 const pool = require('../db');
 const audit = require('../lib/audit');
 const offers = require('../lib/stopGpsOffers');
+const { createSlidingWindowLimiter } = require('../lib/slidingWindow');
 
 const handlers = {};
 const MAX_BACK_MS = 30 * 24 * 3600 * 1000;
 const MAX_FUTURE_MS = 2 * 60 * 1000;
+// kézi keresés (🛰️ ikon): sofőrönként legfeljebb 6 / 10 perc (friss GPS-letöltést indít)
+const manualLimiter = createSlidingWindowLimiter({ windowMs: 10 * 60 * 1000, max: 6 });
 
 const _isSofer = (u) => u && u.pozicio === 'Sofer';
 const _err = (res, err) => res.json({ result: { ok: false, err } });
@@ -43,17 +48,25 @@ async function _ownStop(u, stopId) {
   return rows[0] || null;
 }
 
-handlers.getMyGpsStopOffers = async function (req, res) {
+handlers.getMyGpsStopOffers = async function (req, res, args) {
   try {
     const u = req.session && req.session.user;
     if (!_isSofer(u)) return _err(res, 'Acces interzis');
-    let items = [];
-    try { items = await offers.offersForDriver(u); }
-    catch (e) {
-      if (e && (e.code === '42703' || e.code === '42P01')) items = [];   // migráció még nem futott
-      else throw e;
+    const manual = !!(args && args[0] && args[0].manual === true);
+    if (manual) {
+      const lim = manualLimiter.check(u.company_id + '|' + String(u.email || '').toLowerCase());
+      if (!lim.ok) return _err(res, 'Prea multe căutări. Încearcă din nou peste ' + lim.retryAfterSec + ' s.');
     }
-    return res.json({ result: { ok: true, items } });
+    const enabled = await offers.isEnabled(u.company_id);
+    let items = [];
+    if (enabled) {
+      try { items = await offers.offersForDriver(u, Date.now(), manual ? { fresh: true, waitGeo: true } : {}); }
+      catch (e) {
+        if (e && (e.code === '42703' || e.code === '42P01')) items = [];   // migráció még nem futott
+        else throw e;
+      }
+    }
+    return res.json({ result: { ok: true, enabled, items } });
   } catch (err) {
     console.error('getMyGpsStopOffers hiba:', err.message);
     return _err(res, 'Eroare de server');
@@ -142,3 +155,5 @@ handlers.dismissGpsStopOffer = async function (req, res, args) {
 };
 
 module.exports = handlers;
+// teszt-segéd — NEM RPC (nem-enumerable)
+Object.defineProperty(module.exports, '_manualLimiter', { value: manualLimiter, enumerable: false });

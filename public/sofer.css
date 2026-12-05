@@ -3765,3 +3765,26 @@
 }
 #pendingEditModal .pe-btn.cancel { flex: 1; background: #f1f5f9; color: #0f172a; border: 1.5px solid #94a3b8; }
 #pendingEditModal .pe-btn.ok { flex: 2; background: linear-gradient(180deg,#2563eb,#1d4ed8); color: #fff; border: 1.5px solid #1e40af; }
+
+/* ── 🛰️ Kézi GPS-keresés ikon a felső sávban (sofer-gps-tips.js scan) ── */
+.sof-gps-scan {
+  flex: 0 0 auto;
+  width: 32px; height: 32px;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0;
+  font-size: 16px; line-height: 1;
+  border: 1.5px solid #64748b;
+  border-radius: 9px;
+  background: #fff;
+  color: #0f172a;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.sof-gps-scan:active { transform: scale(0.94); }
+.sof-gps-scan:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.sof-gps-scan.busy { border-color: #1d4ed8; background: #eff6ff; cursor: progress; }
+.sof-gps-scan.busy { animation: sofGpsScanPulse 1s ease-in-out infinite; }
+@keyframes sofGpsScanPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(29, 78, 216, 0.35); }
+  50%      { box-shadow: 0 0 0 5px rgba(29, 78, 216, 0); }
+}

@@ -12,10 +12,10 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="apple-touch-icon" href="/icon192.png">
   <link rel="stylesheet" href="/style.css?v=20261129cur">
-  <script src="/i18n.js?v=20261205gpstip"></script>
+  <script src="/i18n.js?v=20261205gpsscan"></script>
   <script src="/expense-cat.js?v=20260922wb"></script>
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
-  <link rel="stylesheet" href="/sofer.css?v=20261205gpstip">
+  <link rel="stylesheet" href="/sofer.css?v=20261205gpsscan">
   <script src="/push-client.js?v=20260614qa"></script>
   <!-- Sofor mobil-app: 8 ora idle-limit (vezetes kozben oraig nem koppint a
        kepernyore). A szerver-cookie 7 nap; addig igy nem log ki ejszaka-vezetes
@@ -156,6 +156,9 @@
   <div class="sofer-header">
     <a class="sofer-logo" onclick="goSec('dash')">vallor<span>Soft</span></a>
     <div class="sofer-header-right">
+      <!-- 🛰️ Elfelejtett állomás-gomb keresése a GPS-ben (sofer-gps-tips.js) -->
+      <button type="button" id="gpsScanBtn" class="sof-gps-scan" onclick="SoferGpsTips.scan()"
+              data-i18n-title="sof.gt.scanTitle" title="Caută în GPS etapele nemarcate" aria-label="GPS">🛰️</button>
       <!-- Nyelvváltó IDE kerül (inline), így nem lóg rá a névre (fix helyett) -->
       <div id="langSwitch" class="sofer-lang"></div>
       <span id="meBadge">...</span>
@@ -449,8 +452,8 @@
 <script src="/uit-format.js?v=20260820uit3"></script>
 <script src="/uit-scan.js?v=20261007uitscan"></script>
 <script src="/sofer-uit.js?v=20261007uitscan"></script>
-<script src="/sofer.js?v=20261205gpstip"></script>
-<script src="/sofer-gps-tips.js?v=20261205gpstip"></script>
+<script src="/sofer.js?v=20261205gpsscan"></script>
+<script src="/sofer-gps-tips.js?v=20261205gpsscan"></script>
 <!-- sofer-tour.js kivéve — a bemutató önálló /sofer-demo oldalon fut.
      A sofer.js `SoferTour.demoIntercept` hívásai biztonságos guarddal
      élnek (window.SoferTour && …), tehát a hiánya nem hasal el. -->
