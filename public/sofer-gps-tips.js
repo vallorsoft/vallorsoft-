@@ -100,7 +100,28 @@
     close();
   }
 
-  function _itemHtml(it) {
+  // Kézi időmegadás: a GPS-ben nincs meg, de egy későbbi állomás megtörtént — tehát ez is
+  // (a felrakó nem ugorható át). A sofőr beírja az időt; a később csak utána erősíthető meg.
+  function _manualHtml(it, head) {
+    var pick = it.kind === 'pickup';
+    var k = _key(it), sid = String(it.stop_id).replace(/[^0-9]/g, '');
+    var onlyDone = it.need === 'done';
+    var q = onlyDone
+      ? (pick ? _t('sof.gt.qManualDoneLoad', 'Nu apare în GPS — când ai terminat încărcarea?') : _t('sof.gt.qManualDoneUnload', 'Nu apare în GPS — când ai terminat descărcarea?'))
+      : (pick ? _t('sof.gt.qManualLoad', 'Nu apare în GPS — când ai ajuns și când ai încărcat?') : _t('sof.gt.qManualUnload', 'Nu apare în GPS — când ai ajuns și când ai descărcat?'));
+    var doneLbl = pick ? _t('sof.gt.loaded', 'Ai încărcat') : _t('sof.gt.unloaded', 'Ai descărcat');
+    var max = _local(new Date().toISOString());
+    return '<div class="gt-item gt-manual">' + head
+      + '<div class="gt-q">' + _e(q) + '</div>'
+      + '<div class="gt-why">' + _e(_t('sof.gt.manualWhy', 'Etapa următoare a avut loc, deci și aceasta — introdu ora.')) + '</div>'
+      + '<div class="gt-edit">'
+      + (onlyDone ? '' : '<label>' + _t('sof.gt.arrived', 'Ai ajuns') + '<input type="datetime-local" step="60" max="' + max + '" id="gtMA_' + sid + '"></label>')
+      + '<label>' + doneLbl + '<input type="datetime-local" step="60" max="' + max + '" id="gtMD_' + sid + '"></label>'
+      + '<div class="gt-btns"><button class="gt-btn ok" onclick="SoferGpsTips.saveManual(\'' + _e(k) + '\')">' + _t('sof.gt.save', '💾 Salvează') + '</button></div>'
+      + '</div></div>';
+  }
+
+  function _itemHtml(it, blocked) {
     var pick = it.kind === 'pickup';
     var k = _key(it);
     var where = [it.loc, it.firma].filter(Boolean).join(' · ');
@@ -112,12 +133,18 @@
     var q = it.event === 'arrive' ? _t('sof.gt.qArrive', 'Ești acum aici?')
       : it.event === 'done' ? (pick ? _t('sof.gt.qLoaded', 'Ai terminat încărcarea?') : _t('sof.gt.qUnloaded', 'Ai terminat descărcarea?'))
       : _t('sof.gt.qBoth', 'Ai fost aici?');
-    var html = '<div class="gt-item">'
-      + '<div class="gt-head"><span class="gt-kind ' + (pick ? 'pu' : 'de') + '">' + (pick ? _t('sof.gt.pickup', '⬆️ Încărcare') : _t('sof.gt.delivery', '⬇️ Descărcare')) + '</span>'
+    var head = '<div class="gt-head"><span class="gt-kind ' + (pick ? 'pu' : 'de') + '">' + (pick ? _t('sof.gt.pickup', '⬆️ Încărcare') : _t('sof.gt.delivery', '⬇️ Descărcare')) + '</span>'
       + (it.seq ? '<span class="gt-no">#' + _e(it.seq) + '</span>' : '')
       + (it.fuvar_no ? '<span class="gt-no">' + _e(it.fuvar_no) + '</span>' : '') + '</div>'
-      + ((where || planHtml) ? '<div class="gt-where">' + (where ? '📍 ' + _e(where) : '') + planHtml + '</div>' : '')
+      + ((where || planHtml) ? '<div class="gt-where">' + (where ? '📍 ' + _e(where) : '') + planHtml + '</div>' : '');
+    if (it.event === 'manual') return _manualHtml(it, head);
+    var html = '<div class="gt-item' + (blocked ? ' gt-blocked' : '') + '">' + head
       + '<div class="gt-q">' + _e(q) + '</div>';
+    if (blocked) {
+      if (it.arrive) html += '<div class="gt-line">📍 ' + _t('sof.gt.arrived', 'Ai ajuns') + ': <b>' + _e(_dt(it.arrive)) + '</b></div>';
+      if (it.done) html += '<div class="gt-line">' + (pick ? '📦 ' : '✅ ') + doneLbl + ': <b>' + _e(_dt(it.done)) + '</b></div>';
+      return html + '<div class="gt-wait">⬆️ ' + _e(_t('sof.gt.blocked', 'Mai întâi completează etapa de mai sus.')) + '</div></div>';
+    }
     if (S.editKey === k) {
       html += '<div class="gt-edit">'
         + (it.arrive ? '<label>' + _t('sof.gt.arrived', 'Ai ajuns') + '<input type="datetime-local" step="60" id="gtArr" value="' + _local(it.arrive) + '"></label>' : '')
@@ -138,8 +165,15 @@
 
   function render() {
     var b = _body(); if (!b) return;
+    // egy fuvaron belül a kézi megadásra váró állomás utáni tételek csak utána erősíthetők meg
+    var waitFor = {};
     b.innerHTML = '<p class="gt-intro">' + _e(_t('sof.gt.intro', 'Din GPS se pare că ai uitat să apeși butonul. Verifică și confirmă:')) + '</p>'
-      + S.items.map(_itemHtml).join('');
+      + S.items.map(function (it) {
+        var o = String(it.order_id);
+        var blocked = it.event !== 'manual' && !!waitFor[o];
+        if (it.event === 'manual') waitFor[o] = true;
+        return _itemHtml(it, blocked);
+      }).join('');
   }
 
   function _find(k) { for (var i = 0; i < S.items.length; i++) if (_key(S.items[i]) === k) return S.items[i]; return null; }
@@ -177,6 +211,15 @@
     if ((a && !arr) || (d && !done)) return _toast(_t('sof.gt.badTime', 'Oră invalidă'), 'err');
     _confirm(it, arr, done, true);
   }
+  function saveManual(k) {
+    var it = _find(k); if (!it) return;
+    var sid = String(it.stop_id).replace(/[^0-9]/g, '');
+    var a = document.getElementById('gtMA_' + sid), d = document.getElementById('gtMD_' + sid);
+    var arr = a ? _toIso(a.value) : null, done = d ? _toIso(d.value) : null;
+    if ((a && !arr) || !done) return _toast(_t('sof.gt.needTimes', 'Completează ora.'), 'err');
+    if (arr && Date.parse(done) < Date.parse(arr)) return _toast(_t('sof.gt.badTime', 'Oră invalidă'), 'err');
+    _confirm(it, arr, done, true);
+  }
   function no(k) {
     var it = _find(k); if (!it || S.busy) return;
     S.busy = true;
@@ -187,7 +230,7 @@
     }).catch(function () { S.busy = false; _toast('Eroare de rețea', 'err'); });
   }
 
-  window.SoferGpsTips = { load: load, scan: scan, close: close, later: later, ok: ok, edit: edit, cancelEdit: cancelEdit, saveEdit: saveEdit, no: no };
+  window.SoferGpsTips = { load: load, scan: scan, close: close, later: later, ok: ok, edit: edit, cancelEdit: cancelEdit, saveEdit: saveEdit, saveManual: saveManual, no: no };
   // A telefonos vissza-gomb (sofer.js _SOF_MODALS) ezt hívja
   window.soferGpsTipsClose = function () {
     if (S.editKey) { S.editKey = null; return render(); }

@@ -84,9 +84,39 @@ describe('planOffers', () => {
     expect(p.map((x) => x.stop_id)).toEqual([1, 2, 3]);
     expect(Date.parse(p[2].arrive)).toBeGreaterThan(Date.parse(p[1].done));
   });
-  test('hely nélküli állomás kimarad, de a többit nem akasztja meg', () => {
+  test('hely nélküli felrakó NEM ugorható át: a lerakó előtt kézi időmegadásra kerül', () => {
     const p = go.planOffers([{ id: 9, kind: 'pickup' }, { id: 2, kind: 'delivery' }], coords, hs, {});
-    expect(p.map((x) => x.stop_id)).toEqual([2]);
+    expect(p.map((x) => [x.stop_id, x.event, x.need || null])).toEqual([[9, 'manual', 'both'], [2, 'both', null]]);
+    expect(p[0].arrive).toBeNull();
+    expect(p[0].done).toBeNull();
+  });
+  test('2 felrakó (nincs a GPS-ben) + 2 lerakó (megvan) → a felrakók elöl, kézi megadással', () => {
+    const p = go.planOffers([{ id: 8, kind: 'pickup' }, { id: 9, kind: 'pickup' }, { id: 2, kind: 'delivery' }, { id: 3, kind: 'delivery' }],
+      { 2: coords[2], 3: coords[2] }, hs, {});
+    expect(p.map((x) => [x.stop_id, x.event])).toEqual([[8, 'manual'], [9, 'manual'], [2, 'both']]);
+  });
+  test('ha később semmi nem történt, a meg nem talált felrakó nem kerül elő', () => {
+    const far = { lat: A[0] + 1, lng: A[1], r: 500 };
+    expect(go.planOffers([{ id: 9, kind: 'pickup' }, { id: 2, kind: 'delivery' }], { 9: far, 2: far }, hs, {})).toEqual([]);
+  });
+  test('a sofőr a lerakót megnyomta, a felrakót elfelejtette és nincs a GPS-ben → kézi felrakás', () => {
+    const p = go.planOffers([{ id: 9, kind: 'pickup' }, { id: 2, kind: 'delivery', arrived_at: at(51), done_at: at(85) }], {}, hs, {});
+    expect(p.map((x) => [x.stop_id, x.event])).toEqual([[9, 'manual']]);
+  });
+  test('a felrakó érkezése megvan, a vége nem található → kézi „kész" (csak a vége kell)', () => {
+    const p = go.planOffers([{ id: 1, kind: 'pickup', arrived_at: at(1) }, { id: 2, kind: 'delivery' }], { 2: coords[2] }, hs, {});
+    expect(p.map((x) => [x.stop_id, x.event, x.need || null])).toEqual([[1, 'manual', 'done'], [2, 'both', null]]);
+  });
+  test('szabad sorrendű lerakó-blokk: minden felrakó kész → a meg nem talált korábbi lerakó nem kötelező', () => {
+    const p = go.planOffers([{ id: 1, kind: 'pickup', arrived_at: at(1), done_at: at(29) }, { id: 7, kind: 'delivery' }, { id: 2, kind: 'delivery' }],
+      { 2: coords[2] }, hs, {});
+    expect(p.map((x) => [x.stop_id, x.event])).toEqual([[2, 'both']]);
+  });
+  test('közbeékelt felrakó után a korábbi lerakó kötelező (a gomb sorrendje szerint)', () => {
+    // P1 kész, D7 (nincs a GPS-ben), P8 (nincs), D2 (megvan) → D7 és P8 kézi, D2 utána
+    const p = go.planOffers([{ id: 1, kind: 'pickup', arrived_at: at(1), done_at: at(29) }, { id: 7, kind: 'delivery' },
+      { id: 8, kind: 'pickup' }, { id: 2, kind: 'delivery' }], { 2: coords[2] }, hs, {});
+    expect(p.map((x) => [x.stop_id, x.event])).toEqual([[7, 'manual'], [8, 'manual'], [2, 'both']]);
   });
   test('tervezett nap előtt 1 nappal korábbi látogatás nem számít', () => {
     const p = go.planOffers([{ id: 1, kind: 'pickup', data: '2026-12-05' }], coords, hs, {});
@@ -94,7 +124,20 @@ describe('planOffers', () => {
   });
   test('egy későbbi állomás gombja felső korlát (a későbbi látogatás nem lehet az előző állomásé)', () => {
     const p = go.planOffers([{ id: 2, kind: 'delivery' }, { id: 1, kind: 'pickup', arrived_at: at(10) }], coords, hs, {});
-    expect(p.map((x) => [x.stop_id, x.event])).toEqual([[1, 'done']]);
+    // a 2-es látogatása a felső korlát után van → nem az övé; mivel az 1-es megtörtént, a 2-es kézi
+    expect(p.map((x) => [x.stop_id, x.event])).toEqual([[2, 'manual'], [1, 'done']]);
+  });
+
+  test('stopEligible / prevDoneSec: a sofőr-gomb sorrendje', () => {
+    const P = (done) => ({ kind: 'pickup', done_at: done ? at(done) : null });
+    const D = (done) => ({ kind: 'delivery', done_at: done ? at(done) : null });
+    expect(go.stopEligible([P(0), D(0)], 1)).toBe(false);          // felrakó előtt nincs lerakás
+    expect(go.stopEligible([P(10), D(0)], 1)).toBe(true);
+    expect(go.stopEligible([P(10), D(0), D(0)], 2)).toBe(true);    // szabad lerakó-blokk
+    expect(go.stopEligible([P(10), D(0), P(0), D(0)], 3)).toBe(false);
+    expect(go.stopEligible([P(10), D(0), D(0), P(0)], 2)).toBe(false);   // egy későbbi felrakó is kész kell legyen
+    expect(go.prevDoneSec([P(10), D(40), D(0)], 2)).toBe(T0 + 600);      // a blokk-testvér ideje nem számít
+    expect(go.prevDoneSec([P(10), D(0)], 0)).toBeNull();
   });
 });
 
@@ -193,6 +236,8 @@ describe('handlers/stopGpsOffers', () => {
   test('elfogadás: csak az üres mezőt tölti, saját fuvarra szűrve, lerakás után lezár', async () => {
     const now = Date.now();
     pool.query.mockResolvedValueOnce(rows([{ id: 5, order_id: 'O1', kind: 'delivery', stop_index: 0, arrived_at: null, done_at: null, status: 'In Curs' }]));
+    pool.query.mockResolvedValueOnce(rows([{ id: 4, kind: 'pickup', done_at: new Date(now - 5 * 3600e3).toISOString() },
+      { id: 5, kind: 'delivery', done_at: null }]));                // a fuvar állomásai (sorrend-őr)
     pool.query.mockResolvedValueOnce({ rows: [], rowCount: 1 });   // UPDATE stop
     pool.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });   // nincs nyitott lerakó
     pool.query.mockResolvedValue({ rows: [], rowCount: 1 });
@@ -202,8 +247,30 @@ describe('handlers/stopGpsOffers', () => {
     const own = pool.query.mock.calls[0];
     expect(own[0]).toMatch(/LOWER\(o\.email_sofer\) = LOWER\(\$3\)/);
     expect(own[1]).toEqual([5, 7, 'a@b.ro']);
-    expect(pool.query.mock.calls[1][0]).toMatch(/COALESCE\(arrived_at, \$3::timestamptz\)/);
-    expect(pool.query.mock.calls[1][1][4]).toBe(true);           // GPS-idő elfogadva
+    expect(pool.query.mock.calls[1][1]).toEqual(['O1', 7]);
+    expect(pool.query.mock.calls[2][0]).toMatch(/COALESCE\(arrived_at, \$3::timestamptz\)/);
+    expect(pool.query.mock.calls[2][1][4]).toBe(true);           // GPS-idő elfogadva
+  });
+
+  test('sorrend-őr: lerakó nem erősíthető meg, amíg a felrakó nyitva van', async () => {
+    const now = Date.now();
+    pool.query.mockResolvedValueOnce(rows([{ id: 5, order_id: 'O1', kind: 'delivery', stop_index: 0, arrived_at: null, done_at: null, status: 'In Curs' }]));
+    pool.query.mockResolvedValueOnce(rows([{ id: 4, kind: 'pickup', done_at: null }, { id: 5, kind: 'delivery', done_at: null }]));
+    const r = await call('confirmGpsStopOffer', drv, { stop_id: 5,
+      arrive_at: new Date(now - 3 * 3600e3).toISOString(), done_at: new Date(now - 2 * 3600e3).toISOString() });
+    expect(r).toEqual({ ok: false, err: 'Confirmă mai întâi etapele anterioare (încărcarea).' });
+    expect(pool.query).toHaveBeenCalledTimes(2);                  // nincs UPDATE
+  });
+
+  test('sorrend-őr: az idő nem lehet az előző állomás kész-ideje előtt (kézi megadásnál sem)', async () => {
+    const now = Date.now();
+    pool.query.mockResolvedValueOnce(rows([{ id: 5, order_id: 'O1', kind: 'delivery', stop_index: 0, arrived_at: null, done_at: null, status: 'In Curs' }]));
+    pool.query.mockResolvedValueOnce(rows([{ id: 4, kind: 'pickup', done_at: new Date(now - 2 * 3600e3).toISOString() },
+      { id: 5, kind: 'delivery', done_at: null }]));
+    const r = await call('confirmGpsStopOffer', drv, { stop_id: 5, edited: true,
+      arrive_at: new Date(now - 4 * 3600e3).toISOString(), done_at: new Date(now - 3 * 3600e3).toISOString() });
+    expect(r).toEqual({ ok: false, err: 'Ora nu poate fi înainte de etapa anterioară' });
+    expect(pool.query).toHaveBeenCalledTimes(2);
   });
 
   test('elfogadás: kész az érkezés előtt → hiba', async () => {
@@ -525,6 +592,45 @@ describe('sofőr kliens: 🛰️ ikon (sofer-gps-tips.js)', () => {
     expect(html).toMatch(/Arad · X<span class="gt-plan">📅 Încărcare planificată: <b>/);
     expect(html).toMatch(/📍 Deva · Z<\/div>/);
     expect((html.match(/gt-plan/g) || []).length).toBe(1);
+  });
+
+  test('meg nem talált felrakó: kézi időmegadás elöl, a lerakó addig tiltva; a mentés kézi (edited) megerősítés', async () => {
+    const b = boot({ ok: true, enabled: true, items: [
+      { stop_id: 9, order_id: 'O1', kind: 'pickup', event: 'manual', arrive: null, done: null, visit_from: 0, need: 'both', loc: 'Ostrowiec', firma: 'P1' },
+      { stop_id: 2, order_id: 'O1', kind: 'delivery', event: 'both', arrive: '2026-12-04T09:00:00Z', done: '2026-12-04T10:00:00Z', visit_from: 5, loc: 'Brașov' },
+      { stop_id: 7, order_id: 'O2', kind: 'delivery', event: 'both', arrive: '2026-12-04T11:00:00Z', done: '2026-12-04T12:00:00Z', visit_from: 6, loc: 'Sibiu' }] });
+    b.api.scan();
+    await tick(); await tick();
+    const html = b.el('gtBody').innerHTML;
+    expect(html).toMatch(/gt-item gt-manual/);
+    expect(html).toMatch(/id="gtMA_9"/);
+    expect(html).toMatch(/id="gtMD_9"/);
+    expect(html).toMatch(/SoferGpsTips\.saveManual\('9\|manual\|0'\)/);
+    // a 2-es lerakó (ugyanaz a fuvar) tiltva; a másik fuvar 7-es lerakója nem
+    expect(html).not.toMatch(/SoferGpsTips\.ok\('2\|both\|5'\)/);
+    expect(html).toMatch(/gt-wait/);
+    expect(html).toMatch(/SoferGpsTips\.ok\('7\|both\|6'\)/);
+    b.el('gtMA_9').value = '2026-12-02T15:10';
+    b.el('gtMD_9').value = '2026-12-02T16:40';
+    b.api.saveManual('9|manual|0');
+    await tick();
+    const last = b.calls.find((c) => c.functionName === 'confirmGpsStopOffer');
+    expect(last).toBeTruthy();
+    expect(last.arguments[0]).toMatchObject({ stop_id: 9, edited: true });
+    expect(last.arguments[0].arrive_at).toBeTruthy();
+    expect(last.arguments[0].done_at).toBeTruthy();
+  });
+
+  test('kézi megadás üres idővel → hibaüzenet, nincs mentés', async () => {
+    const b = boot({ ok: true, enabled: true, items: [
+      { stop_id: 9, order_id: 'O1', kind: 'pickup', event: 'manual', arrive: null, done: null, visit_from: 0, need: 'both' }] });
+    b.api.scan();
+    await tick(); await tick();
+    const n = b.calls.length;
+    b.api.saveManual('9|manual|0');
+    await tick();
+    expect(b.calls.length).toBe(n);
+    expect(b.toasts.pop()).toEqual(['Completează ora.', 'err']);
   });
 
   test('kikapcsolt funkció → az ikon elrejtődik a betöltéskor', async () => {
