@@ -17,17 +17,12 @@ describe('pickQueue — lezárt fuvar csak egyszer', () => {
     // a heti újraellenőrzés / részleges újrapróba / gomb-keresés csak nyitott fuvarra
     const open = s.slice(s.indexOf("(o.status <> 'Finalizat'"), s.indexOf("OR (o.status = 'Finalizat'"));
     expect(open).toContain("st.status IN ('partial','no_gps','error')");
-    expect(open).toContain(runner.PRESS_DUE_SQL);
-  });
-  test('a gomb-keresés lezárt fuvarra nem fut', () => {
-    expect(runner.PRESS_DUE_SQL).toContain("o.status IN ('Alocat','In Curs')");
-    expect(runner.PRESS_DUE_SQL).not.toContain("'Finalizat'");
   });
   test('egyszeri: csak ha erre a lezárásra még nem volt, a lezárás napja után, reggel 5-től', () => {
     const c = runner.CLOSED_ONCE_SQL;
     expect(c).toMatch(/closed_review_at'\)::timestamptz < o\.finalized_at/);
-    expect(c).toMatch(/\(\(o\.finalized_at AT TIME ZONE 'UTC'\) AT TIME ZONE 'Europe\/Bucharest'\)::date < \(\$6::timestamptz AT TIME ZONE 'Europe\/Bucharest'\)::date/);
-    expect(c).toMatch(/EXTRACT\(HOUR FROM \$6::timestamptz AT TIME ZONE 'Europe\/Bucharest'\) >= 5/);
+    expect(c).toMatch(/\(\(o\.finalized_at AT TIME ZONE 'UTC'\) AT TIME ZONE 'Europe\/Bucharest'\)::date < \(\$5::timestamptz AT TIME ZONE 'Europe\/Bucharest'\)::date/);
+    expect(c).toMatch(/EXTRACT\(HOUR FROM \$5::timestamptz AT TIME ZONE 'Europe\/Bucharest'\) >= 5/);
   });
   test('a sor a fuvar státuszát is visszaadja (az ütemező ebből tudja, hogy lezárt)', async () => {
     expect(await sql()).toMatch(/SELECT o\.id, o\.company_id, o\.status,/);

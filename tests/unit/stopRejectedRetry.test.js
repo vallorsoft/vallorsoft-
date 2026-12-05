@@ -6,7 +6,6 @@ jest.mock('../../lib/stopWaybill', () => ({
   qualifies: jest.fn().mockReturnValue(false),
   applyStop: jest.fn().mockResolvedValue({ ok: true, points: 1, waybills: 1 }),
 }));
-jest.mock('../../lib/stopAutoEvents', () => ({ applyAutoEvents: jest.fn().mockResolvedValue({ filled: 0 }) }));
 
 const { pool, rows, reset } = require('../helpers/db-mock');
 const maps = require('../../lib/mapsProvider');

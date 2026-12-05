@@ -63,7 +63,7 @@ handlers.stopMatchList = async function (req, res, args) {
               s.arrived_at, s.done_at, s.actual_lat, s.actual_lng, s.actual_address, s.actual_city, s.actual_country,
               s.gps_arrived_at, s.gps_left_at, s.match_score, s.match_source, s.match_status, s.match_detail,
               s.matched_at, s.match_decided_by, s.waybill_apply, s.waybill_applied_at,
-              s.auto_filled, s.auto_filled_at, s.auto_ack_at, s.auto_ack_action,
+              (to_jsonb(s) ->> 'gps_confirmed_at') AS gps_confirmed_at,
               COALESCE((to_jsonb(s) ->> 'recheck_count')::int, 0) AS recheck_count,
               (to_jsonb(s) ->> 'recheck_at') AS recheck_at,
               COALESCE((to_jsonb(s) ->> 'needs_manual')::boolean, false) AS needs_manual,

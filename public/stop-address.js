@@ -74,7 +74,7 @@
         + '<div id="saSettings" style="margin-top:12px;padding:10px 12px;border:1px solid rgba(148,163,184,0.35);border-radius:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;">'
         + '<label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;"><input type="checkbox" id="saAuto" style="width:18px;height:18px;"> 📄 ' + _t('sa.autoApply', 'Pune automat adresa pe foaia de parcurs') + '</label>'
         + '<label style="display:flex;align-items:center;gap:6px;">' + _t('sa.minScore', 'peste') + ' <input type="number" class="input" id="saMin" min="30" max="200" step="5" style="width:90px;"> ' + _t('sa.points', 'pct') + '</label>'
-        + '<label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;flex-basis:100%;"><input type="checkbox" id="saAutoEv" style="width:18px;height:18px;"> 🤖 ' + _t('sa.autoEvents', 'Dacă șoferul uită să marcheze sosirea / încărcarea / descărcarea, sistemul o marchează din GPS (doar la recunoaștere sigură); șoferul confirmă sau corectează la următoarea intrare') + '</label>'
+        + '<label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;flex-basis:100%;"><input type="checkbox" id="saAutoEv" style="width:18px;height:18px;"> 🤖 ' + _t('sa.autoEvents', 'Propune șoferului, din jurnalul GPS, sosirea / încărcarea / descărcarea pe care a uitat să le marcheze (șoferul confirmă sau corectează)') + '</label>'
         + '<button class="btn" id="saSaveSet" onclick="StopAddress.saveSettings()">💾 ' + _t('sa.saveSet', 'Salvează') + '</button>'
         + '<button class="btn" onclick="StopAddress.applyBulk()">📄 ' + _t('sa.applyBulk', 'Pune pe foile de parcurs toate confirmatele din perioadă') + '</button>'
         + '<div class="text-muted" style="font-size:12px;flex-basis:100%;">🧠 ' + _t('sa.learnHint', 'Sistemul învață din deciziile tale: ce accepți devine loc cunoscut, ce respingi nu mai este propus pentru aceeași firmă; după fiecare decizie restul curselor se recalculează.') + '</div>'
@@ -210,23 +210,11 @@
     return ' <span class="badge ' + cls + '" title="' + _e(_t('sa.votesTip', 'Verificări independente care au dat același rezultat')) + '">🔁 ' + v + '/3</span>';
   }
 
-  // 🤖 a rendszer pótolta a sofőr elfelejtett gombját (GPS) — és mit szólt hozzá a sofőr
+  // 🛰️ a sofőr a GPS-naplóból felajánlott időt fogadta el (nem kézzel nyomta a gombot)
   function autoBadge(r) {
-    if (!r.auto_filled) {
-      // miért nem írta be a rendszer a sofőrnek (nyitott, felismert állomás)
-      var sk = !r.done_at && r.match_detail && r.match_detail.auto_skip;
-      if (!sk || !sk.reason) return '';
-      return '<div style="margin-top:4px;"><span class="badge warn" title="' + _e(dt(sk.at)) + '">⏸ ' + _e(_t('sa.skip.' + sk.reason, sk.reason)) + '</span></div>';
-    }
-    var t = r.auto_ack_at
-      ? (r.auto_ack_action === 'ok' ? _t('sa.autoAckOk', 'Șoferul a confirmat') : r.auto_ack_action === 'closed' ? _t('sa.autoAckClosed', 'Cursa închisă — verificat în fundal') : r.auto_ack_action === 'map' ? _t('sa.autoAckMap', 'Șoferul a corectat pe hartă') : _t('sa.autoAckTime', 'Șoferul a corectat ora'))
-      : _t('sa.autoAckWait', 'Așteaptă confirmarea șoferului');
-    var cls = r.auto_ack_at ? (r.auto_ack_action === 'ok' || r.auto_ack_action === 'closed' ? 'ok' : 'warn') : 'info';
-    var md = r.match_detail || {};
-    var extra = '';
-    if (md.time_fix) extra += ' <span class="badge info" title="' + _e(dt(md.time_fix.at)) + '">🕐 ' + _e(_t('sa.timeFixed', 'Ora corectată automat (aceeași zi)')) + '</span>';
-    if (md.review_note && md.review_note.reason) extra += ' <span class="badge warn" title="' + _e(dt(md.review_note.at)) + '">⚠️ ' + _e(_t('sa.review.' + md.review_note.reason, md.review_note.reason)) + '</span>';
-    return '<div style="margin-top:4px;"><span class="badge ' + cls + '" title="' + _e(dt(r.auto_filled_at)) + '">🤖 ' + _e(t) + '</span>' + extra + '</div>';
+    if (!r.gps_confirmed_at) return '';
+    return '<div style="margin-top:4px;"><span class="badge ok" title="' + _e(dt(r.gps_confirmed_at)) + '">🛰️ '
+      + _e(_t('sa.gpsTipOk', 'Șoferul a confirmat ora propusă din GPS')) + '</span></div>';
   }
 
   // 🔁 heti újraellenőrzés állása / ✋ kézi megerősítésre vár

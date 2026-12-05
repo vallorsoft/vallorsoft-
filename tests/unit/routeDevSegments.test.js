@@ -106,7 +106,7 @@ describe('checkOrder — szakaszonként', () => {
     t = drive(p, t, [46.2, 24.06], [46.21, 24.0], 6, 40);
     t = drive(p, t, [46.21, 24.0], [46.5, 24.0], 30);
     const tEnd = t;
-    const ae = require('../../lib/stopAutoEvents');
+    const ae = require('../../lib/gpsTrack');
     jest.spyOn(ae, 'loadPoints').mockResolvedValue(p);
     const rc = require('../../lib/routeChain');
     jest.spyOn(rc, 'routeChain').mockResolvedValue({ km: 56, durationSeconds: 3000, polyline: [[46.0, 24.0], [46.5, 24.0]],
@@ -138,7 +138,7 @@ describe('checkOrder — szakaszonként', () => {
     t = drive(p, t, [46.3, 24.2], [46.4, 24.0], 20);
     t = drive(p, t, [46.4, 24.0], [46.5, 24.0], 10);
     const tEnd = t;
-    jest.spyOn(require('../../lib/stopAutoEvents'), 'loadPoints').mockResolvedValue(p);
+    jest.spyOn(require('../../lib/gpsTrack'), 'loadPoints').mockResolvedValue(p);
     jest.spyOn(require('../../lib/routeChain'), 'routeChain').mockResolvedValue({ km: 56, durationSeconds: 3000, polyline: [[46.0, 24.0], [46.5, 24.0]],
       legs: [{ km: 56, m: 55600, sec: 3000, empty: false }], loaded_km: 56, empty_km: 0, source: 'here-truck' });
     jest.spyOn(require('../../lib/tollEstimate'), 'countryForPoint').mockResolvedValue('HU');
