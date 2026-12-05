@@ -56,45 +56,6 @@ describe('siteDwell.aggregate — tanult rakodási idő', () => {
   });
 });
 
-describe('handlers/stopAutoEvents — tanulás a sofőr döntéséből', () => {
-  const h = require('../../handlers/stopAutoEvents');
-  const drv = { pozicio: 'Sofer', company_id: 7, email: 'a@b.ro' };
-  const call = (fn, arg) => new Promise((ok) => h[fn]({ session: { user: drv }, headers: {}, ip: '1' }, { json: (b) => ok(b.result) }, [arg]));
-  beforeEach(() => { reset(); runner.recordFeedback.mockClear(); runner.recordBadPlace.mockClear(); });
-
-  test('„Rendben" → a győztes jelek elfogadott visszajelzést kapnak', async () => {
-    pool.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });   // jóváhagyás előtti ellenőrzés
-    pool.query.mockResolvedValueOnce({ rows: [{ id: 5, match_detail: { signals: [['city_name', 20], ['date', 10]] } }], rowCount: 1 });
-    const r = await call('ackAutoStopEvents', { ids: [5] });
-    expect(r.ok).toBe(true);
-    expect(runner.recordFeedback).toHaveBeenCalledWith(7, [['city_name', 20], ['date', 10]], true);
-  });
-
-  test('térképes javítás máshová → elutasított jelek + rossz hely', async () => {
-    const now = Date.now() / 1000;
-    pool.query.mockResolvedValueOnce(rows([{ id: 9, order_id: 'X', auto_filled: 'both', rendszam_camion: 'B1X', firma: 'Gamma Kft',
-      actual_lat: 47.0, actual_lng: 24.0, done_at: new Date().toISOString(), match_detail: { signals: [['city_dist', 18]] } }]));
-    const pts = []; for (let i = 0; i < 20; i++) pts.push([Math.floor(now) - 3600 + i * 60, 46.0, 23.0, 0, 0]);
-    pool.query.mockResolvedValueOnce(rows([{ points_json: JSON.stringify(pts) }]));
-    pool.query.mockResolvedValue(rows([]));
-    const r = await call('correctAutoStopMap', { id: 9, lat: 46.0, lng: 23.0 });
-    expect(r.ok).toBe(true);
-    expect(runner.recordFeedback).toHaveBeenCalledWith(7, [['city_dist', 18]], false);
-    expect(runner.recordBadPlace).toHaveBeenCalledWith(7, 47.0, 24.0, 'Gamma Kft');
-  });
-
-  test('térképes javítás ugyanoda (csak az idő változik) → nincs „rossz hely"', async () => {
-    const now = Date.now() / 1000;
-    pool.query.mockResolvedValueOnce(rows([{ id: 9, order_id: 'X', auto_filled: 'both', rendszam_camion: 'B1X', firma: 'G',
-      actual_lat: 46.0001, actual_lng: 23.0001, done_at: new Date().toISOString(), match_detail: { signals: [['city_dist', 18]] } }]));
-    const pts = []; for (let i = 0; i < 20; i++) pts.push([Math.floor(now) - 3600 + i * 60, 46.0, 23.0, 0, 0]);
-    pool.query.mockResolvedValueOnce(rows([{ points_json: JSON.stringify(pts) }]));
-    pool.query.mockResolvedValue(rows([]));
-    await call('correctAutoStopMap', { id: 9, lat: 46.0, lng: 23.0 });
-    expect(runner.recordBadPlace).not.toHaveBeenCalled();
-  });
-});
-
 describe('handlers/stopMatch — útvonal-eltérés lista', () => {
   const h = require('../../handlers/stopMatch');
   const call = (u, arg) => new Promise((ok) => h.routeDeviationList({ session: { user: u }, headers: {} }, { json: (b) => ok(b.result) }, [arg || {}]));

@@ -8,10 +8,8 @@ jest.mock('../../lib/stopWaybill', () => ({
   qualifies: jest.fn().mockReturnValue(false),
   applyStop: jest.fn().mockResolvedValue({ ok: true, points: 1, waybills: 1 }),
 }));
-jest.mock('../../lib/stopAutoEvents', () => ({ applyAutoEvents: jest.fn().mockResolvedValue({ filled: 1 }) }));
 
 const sm = require('../../lib/stopMatch');
-const { planAutoFill } = jest.requireActual('../../lib/stopAutoEvents');
 const { pool, rows, reset } = require('../helpers/db-mock');
 const maps = require('../../lib/mapsProvider');
 const runner = require('../../lib/stopMatchRunner');
@@ -104,13 +102,6 @@ describe('rövid állás ismert rakodóhelyen', () => {
     expect(cands[2].atSite).toBe(true);
     expect(res[2].status).toBe('auto');
 
-    const c = cands[2];
-    const plan = planAutoFill([
-      { id: 1, kind: 'delivery', done_at: stops[0].done_at, arrived_at: stops[0].done_at },
-      { id: 2, kind: 'pickup', done_at: stops[1].done_at, arrived_at: stops[1].done_at },
-      { id: 3, kind: 'delivery', match_status: res[2].status, gps_arrived_at: new Date(c.from * 1000).toISOString(), gps_left_at: new Date(c.to * 1000).toISOString() },
-    ], pts[pts.length - 1][0], (pts[pts.length - 1][0] + 600) * 1000);
-    expect(plan).toEqual([expect.objectContaining({ id: 3, filled: 'both' })]);
   });
 });
 

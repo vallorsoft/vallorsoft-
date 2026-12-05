@@ -1,0 +1,152 @@
+// ============================================================
+//  VallorSoft — Sofőr: a GPS-naplóból felajánlott érkezés / felrakás /
+//  lerakás. Belépéskor (és a főoldalra visszatérve) felugrik, ha a
+//  rendszer talált olyan állomást, ahol a kamion a GPS szerint állt, de
+//  a sofőr nem nyomta meg a gombot. A sofőr elfogadja (úgy rögzül, mint a
+//  gombnyomás), javítja az időt, vagy elveti („Nem így volt").
+//  Szerver: handlers/stopGpsOffers.js. A „Később" 20 percre elhalasztja.
+// ============================================================
+(function () {
+  'use strict';
+  var SNOOZE_KEY = 'vs_gps_tips_snooze';
+  var SNOOZE_MS = 20 * 60 * 1000;
+  var S = { items: [], loading: false, editKey: null, busy: false };
+
+  function _t(k, d) { try { var v = window.t ? window.t(k) : k; return (v && v !== k) ? v : (d || k); } catch (_) { return d || k; } }
+  function _e(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function _toast(m, k) { if (typeof window.toast === 'function') window.toast(m, k); }
+  function _gas(fn, args) {
+    return fetch('/api/execute', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ functionName: fn, arguments: args || [] }) })
+      .then(function (r) { return r.json(); }).then(function (d) { return d && d.result; });
+  }
+  function _dt(v) {
+    if (!v) return '—';
+    var d = new Date(v); if (isNaN(d.getTime())) return '—';
+    return d.toLocaleString(window.I18N && window.I18N.get && window.I18N.get() === 'hu' ? 'hu-HU' : 'ro-RO',
+      { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+  function _local(v) {   // ISO → datetime-local (helyi idő)
+    if (!v) return '';
+    var d = new Date(v); if (isNaN(d.getTime())) return '';
+    var p = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function _toIso(local) { if (!local) return ''; var d = new Date(local); return isNaN(d.getTime()) ? '' : d.toISOString(); }
+  function _key(it) { return it.stop_id + '|' + it.event + '|' + it.visit_from; }
+  function _modal() { return document.getElementById('gpsTipModal'); }
+  function _body() { return document.getElementById('gtBody'); }
+  function _isOpen() { var m = _modal(); return !!(m && m.style.display === 'flex'); }
+  function _snoozed() {
+    try { var v = parseInt(sessionStorage.getItem(SNOOZE_KEY) || '0', 10); return v && Date.now() - v < SNOOZE_MS; } catch (_) { return false; }
+  }
+
+  function load(force) {
+    if (S.loading || _isOpen() || (!force && _snoozed())) return;
+    S.loading = true;
+    _gas('getMyGpsStopOffers').then(function (r) {
+      S.loading = false;
+      if (!r || !r.ok || !r.items || !r.items.length) return;
+      S.items = r.items;
+      S.editKey = null;
+      render();
+      var m = _modal(); if (m) m.style.display = 'flex';
+    }).catch(function () { S.loading = false; });
+  }
+
+  function close() { var m = _modal(); if (m) m.style.display = 'none'; }
+  function later() {
+    try { sessionStorage.setItem(SNOOZE_KEY, String(Date.now())); } catch (_) {}
+    close();
+  }
+
+  function _itemHtml(it) {
+    var pick = it.kind === 'pickup';
+    var k = _key(it);
+    var where = [it.loc, it.firma].filter(Boolean).join(' · ');
+    var doneLbl = pick ? _t('sof.gt.loaded', 'Ai încărcat') : _t('sof.gt.unloaded', 'Ai descărcat');
+    var q = it.event === 'arrive' ? _t('sof.gt.qArrive', 'Ești acum aici?')
+      : it.event === 'done' ? (pick ? _t('sof.gt.qLoaded', 'Ai terminat încărcarea?') : _t('sof.gt.qUnloaded', 'Ai terminat descărcarea?'))
+      : _t('sof.gt.qBoth', 'Ai fost aici?');
+    var html = '<div class="gt-item">'
+      + '<div class="gt-head"><span class="gt-kind ' + (pick ? 'pu' : 'de') + '">' + (pick ? _t('sof.gt.pickup', '⬆️ Încărcare') : _t('sof.gt.delivery', '⬇️ Descărcare')) + '</span>'
+      + (it.seq ? '<span class="gt-no">#' + _e(it.seq) + '</span>' : '')
+      + (it.fuvar_no ? '<span class="gt-no">' + _e(it.fuvar_no) + '</span>' : '') + '</div>'
+      + (where ? '<div class="gt-where">📍 ' + _e(where) + '</div>' : '')
+      + '<div class="gt-q">' + _e(q) + '</div>';
+    if (S.editKey === k) {
+      html += '<div class="gt-edit">'
+        + (it.arrive ? '<label>' + _t('sof.gt.arrived', 'Ai ajuns') + '<input type="datetime-local" step="60" id="gtArr" value="' + _local(it.arrive) + '"></label>' : '')
+        + (it.done ? '<label>' + doneLbl + '<input type="datetime-local" step="60" id="gtDone" value="' + _local(it.done) + '"></label>' : '')
+        + '<div class="gt-btns"><button class="gt-btn ghost" onclick="SoferGpsTips.cancelEdit()">' + _t('sof.gt.cancel', 'Anulează') + '</button>'
+        + '<button class="gt-btn ok" onclick="SoferGpsTips.saveEdit(\'' + _e(k) + '\')">' + _t('sof.gt.save', '💾 Salvează') + '</button></div></div>';
+    } else {
+      if (it.arrive) html += '<div class="gt-line">📍 ' + _t('sof.gt.arrived', 'Ai ajuns') + ': <b>' + _e(_dt(it.arrive)) + '</b></div>';
+      if (it.done) html += '<div class="gt-line">' + (pick ? '📦 ' : '✅ ') + doneLbl + ': <b>' + _e(_dt(it.done)) + '</b></div>';
+      html += '<div class="gt-btns">'
+        + '<button class="gt-btn ok" onclick="SoferGpsTips.ok(\'' + _e(k) + '\')">' + _t('sof.gt.yes', '✓ Da, corect') + '</button>'
+        + '<button class="gt-btn ghost" onclick="SoferGpsTips.edit(\'' + _e(k) + '\')">' + _t('sof.gt.edit', '⏱ Corectez ora') + '</button>'
+        + '<button class="gt-btn no" onclick="SoferGpsTips.no(\'' + _e(k) + '\')">' + _t('sof.gt.no', '✕ Nu a fost așa') + '</button>'
+        + '</div>';
+    }
+    return html + '</div>';
+  }
+
+  function render() {
+    var b = _body(); if (!b) return;
+    b.innerHTML = '<p class="gt-intro">' + _e(_t('sof.gt.intro', 'Din GPS se pare că ai uitat să apeși butonul. Verifică și confirmă:')) + '</p>'
+      + S.items.map(_itemHtml).join('');
+  }
+
+  function _find(k) { for (var i = 0; i < S.items.length; i++) if (_key(S.items[i]) === k) return S.items[i]; return null; }
+
+  // Egy döntés után újrakérjük a listát: az elfogadás / elvetés a többi ajánlatot is változtathatja
+  function _after(msg) {
+    if (msg) _toast(msg, 'ok');
+    S.editKey = null;
+    _gas('getMyGpsStopOffers').then(function (r) {
+      S.items = (r && r.ok && r.items) ? r.items : [];
+      if (!S.items.length) return close();
+      render();
+    }).catch(function () { close(); });
+    if (typeof window.loadDashOrders === 'function') { try { window.loadDashOrders(); } catch (_) {} }
+  }
+
+  function _confirm(it, arrIso, doneIso, edited) {
+    if (S.busy) return;
+    S.busy = true;
+    _gas('confirmGpsStopOffer', [{ stop_id: it.stop_id, arrive_at: arrIso || null, done_at: doneIso || null, edited: !!edited }])
+      .then(function (r) {
+        S.busy = false;
+        if (!r || !r.ok) return _toast((r && r.err) || 'Eroare', 'err');
+        _after(_t('sof.gt.saved', 'Salvat'));
+      }).catch(function () { S.busy = false; _toast('Eroare de rețea', 'err'); });
+  }
+
+  function ok(k) { var it = _find(k); if (it) _confirm(it, it.arrive, it.done, false); }
+  function edit(k) { S.editKey = k; render(); }
+  function cancelEdit() { S.editKey = null; render(); }
+  function saveEdit(k) {
+    var it = _find(k); if (!it) return;
+    var a = document.getElementById('gtArr'), d = document.getElementById('gtDone');
+    var arr = a ? _toIso(a.value) : null, done = d ? _toIso(d.value) : null;
+    if ((a && !arr) || (d && !done)) return _toast(_t('sof.gt.badTime', 'Oră invalidă'), 'err');
+    _confirm(it, arr, done, true);
+  }
+  function no(k) {
+    var it = _find(k); if (!it || S.busy) return;
+    S.busy = true;
+    _gas('dismissGpsStopOffer', [{ stop_id: it.stop_id, event: it.event, visit_from: it.visit_from }]).then(function (r) {
+      S.busy = false;
+      if (!r || !r.ok) return _toast((r && r.err) || 'Eroare', 'err');
+      _after(null);
+    }).catch(function () { S.busy = false; _toast('Eroare de rețea', 'err'); });
+  }
+
+  window.SoferGpsTips = { load: load, close: close, later: later, ok: ok, edit: edit, cancelEdit: cancelEdit, saveEdit: saveEdit, no: no };
+  // A telefonos vissza-gomb (sofer.js _SOF_MODALS) ezt hívja
+  window.soferGpsTipsClose = function () {
+    if (S.editKey) { S.editKey = null; return render(); }
+    later();
+  };
+})();

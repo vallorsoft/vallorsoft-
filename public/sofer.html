@@ -12,10 +12,10 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="apple-touch-icon" href="/icon192.png">
   <link rel="stylesheet" href="/style.css?v=20261129cur">
-  <script src="/i18n.js?v=20261129cur"></script>
+  <script src="/i18n.js?v=20261205gpstip"></script>
   <script src="/expense-cat.js?v=20260922wb"></script>
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
-  <link rel="stylesheet" href="/sofer.css?v=20261121paedit">
+  <link rel="stylesheet" href="/sofer.css?v=20261205gpstip">
   <script src="/push-client.js?v=20260614qa"></script>
   <!-- Sofor mobil-app: 8 ora idle-limit (vezetes kozben oraig nem koppint a
        kepernyore). A szerver-cookie 7 nap; addig igy nem log ki ejszaka-vezetes
@@ -449,8 +449,8 @@
 <script src="/uit-format.js?v=20260820uit3"></script>
 <script src="/uit-scan.js?v=20261007uitscan"></script>
 <script src="/sofer-uit.js?v=20261007uitscan"></script>
-<script src="/sofer.js?v=20261121paedit"></script>
-<script src="/sofer-auto-stops.js?v=20261112verify"></script>
+<script src="/sofer.js?v=20261205gpstip"></script>
+<script src="/sofer-gps-tips.js?v=20261205gpstip"></script>
 <!-- sofer-tour.js kivéve — a bemutató önálló /sofer-demo oldalon fut.
      A sofer.js `SoferTour.demoIntercept` hívásai biztonságos guarddal
      élnek (window.SoferTour && …), tehát a hiánya nem hasal el. -->
@@ -566,17 +566,16 @@
   </div>
 </div>
 
-<!-- ── 🤖 GPS-BŐL PÓTOLT ÁLLOMÁSOK — átnézés belépéskor ──
-     Ha a sofőr elfelejtette az odaértem / felraktam / leürítettem gombot és a
-     rendszer biztosan felismerte a GPS-ből, itt sorban leokézza vagy javítja
-     (idő / térkép). Tartalmát a public/sofer-auto-stops.js tölti. -->
-<div id="autoStopModal" class="sof-modal" style="display:none;">
+<!-- ── 🛰️ GPS-NAPLÓBÓL FELAJÁNLOTT ÁLLOMÁSOK ──
+     Ha a sofőr elfelejtette az odaértem / felraktam / leürítettem gombot,
+     a rendszer a GPS-ből megtalált időt felajánlja: elfogadja, javítja vagy
+     elveti. Tartalmát a public/sofer-gps-tips.js tölti. -->
+<div id="gpsTipModal" class="sof-modal" style="display:none;">
   <div class="sof-modal-card">
-    <h3 class="sof-cf-title" data-i18n="sof.as.title">🤖 Acestea au fost marcate automat în locul tău</h3>
-    <div id="asBody"></div>
-    <div class="as-foot" id="asFoot">
-      <button class="as-btn ghost" onclick="soferAutoStopsClose()" data-i18n="sof.as.later">Mai târziu</button>
-      <button class="as-btn ok" onclick="SoferAutoStops.okAll()" data-i18n="sof.as.okAll">✓ Toate sunt în regulă</button>
+    <h3 class="sof-cf-title" data-i18n="sof.gt.title">🛰️ Am găsit în GPS</h3>
+    <div id="gtBody"></div>
+    <div class="gt-foot">
+      <button class="gt-btn ghost" onclick="SoferGpsTips.later()" data-i18n="sof.gt.later">Mai târziu</button>
     </div>
   </div>
 </div>

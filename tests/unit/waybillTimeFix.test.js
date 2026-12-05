@@ -24,10 +24,9 @@ describe('confidencePct', () => {
   test('gyenge pontszám / kis előny → < 85', () => {
     expect(wt.confidencePct({ ...base, match_score: 80, match_detail: { votes: 3, margin: 12 } })).toBeLessThan(85);
   });
-  test('elvetett / GPS-idő nélkül / bukott újraellenőrzés → 0', () => {
+  test('elvetett / GPS-idő nélkül → 0', () => {
     expect(wt.confidencePct({ ...base, match_status: 'rejected' })).toBe(0);
     expect(wt.confidencePct({ ...base, gps_arrived_at: null, gps_left_at: null })).toBe(0);
-    expect(wt.confidencePct({ ...base, match_detail: { votes: 3, verify_fail: {} } })).toBe(0);
   });
 });
 
@@ -104,8 +103,8 @@ describe('planTimeFix', () => {
   test('hiányzó óra → kitöltve a GPS-ből', () => {
     expect(wt.planTimeFix([pt({ time: '' })], [base], goodTrack).puncte[0].time).toBe('09:05');
   });
-  test('sofőr által jóváhagyott pótolt gomb → a gomb ideje (ember + GPS-útvonal)', () => {
-    const s = { ...base, match_status: 'suggested', auto_filled: 'both', auto_ack_at: '2026-11-20T10:00:00Z', done_at: '2026-11-20T07:05:00Z' };
+  test('sofőr által jóváhagyott GPS-tipp → a gomb ideje (ember + GPS-útvonal)', () => {
+    const s = { ...base, match_status: 'suggested', gps_confirmed_at: '2026-11-20T10:00:00Z', done_at: '2026-11-20T07:05:00Z' };
     expect(wt.planTimeFix([pt()], [s], goodTrack).puncte[0].time).toBe('09:05');
   });
 });

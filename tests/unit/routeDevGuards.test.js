@@ -22,7 +22,7 @@ const savedDetail = () => {
 describe('checkOrder védőkorlátok', () => {
   test('HERE-kulcs nélkül nincs terv (OSRM nem) → no_data / no_here, GPS-t sem tölt', async () => {
     est.requireHere.mockRejectedValue(est.noHereError('no-row'));
-    const ae = require('../../lib/stopAutoEvents');
+    const ae = require('../../lib/gpsTrack');
     const lp = jest.spyOn(ae, 'loadPoints');
     pool.query.mockResolvedValueOnce(rows([ORDER])).mockResolvedValue(rows([]));
     const r = await rd.checkOrder(7, 'O1');
@@ -56,7 +56,7 @@ describe('checkOrder védőkorlátok', () => {
     const spy = jest.spyOn(rc, 'routeChain').mockResolvedValue({ km: 2800, durationSeconds: 36000, polyline: [[44.9, 26], [46.1, 24.3]],
       legs: [], loaded_km: 2000, empty_km: 800, source: 'here-truck' });
     const gtm = require('../../lib/gpsTrack');
-    const ae = require('../../lib/stopAutoEvents');
+    const ae = require('../../lib/gpsTrack');
     const t0 = Date.parse('2026-10-01T08:00:00Z') / 1000;
     jest.spyOn(ae, 'loadPoints').mockResolvedValue([[t0 + 60, 44.9, 26, 0], [t0 + 86400 * 2, 46.1, 24.3, 0]]);
     jest.spyOn(gtm, 'odoDelta').mockReturnValue(2842);

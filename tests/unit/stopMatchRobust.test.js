@@ -1,7 +1,6 @@
 // Robusztussági (fuzz) teszt: a cím-felismerő motor és a gomb-pótlás döntése
 // véletlenszerű, hibás GPS-adaton sem dobhat kivételt, és az eredménye mindig érvényes.
 const sm = require('../../lib/stopMatch');
-const ae = require('../../lib/stopAutoEvents');
 
 // determinisztikus véletlen (mulberry32) — a hiba mindig reprodukálható
 function rng(seed) {
@@ -83,27 +82,6 @@ describe('stopMatch — fuzz: hibás / véletlen GPS-adaton sem dob, érvényes 
         // pihenő utáni rövid állás tanult adat nélkül sosem „biztos"
         if (x.status === 'auto' && x.candIdx != null) expect(cands[x.candIdx].hop).not.toBe(true);
       }
-      // a gomb-pótlás döntése is: csak tölthető (biztos / javasolt valódi megállással), sorrendben, kész ≥ érkezés
-      const st = res.map((x, i) => {
-        const c = x.candIdx != null ? cands[x.candIdx] : null;
-        return { id: i + 1, kind: stops[i].kind, match_status: x.status,
-          gps_arrived_at: c ? new Date(c.from * 1000).toISOString() : null, gps_left_at: c ? new Date(c.to * 1000).toISOString() : null };
-      });
-      const lastPt = pts.length ? pts[pts.length - 1][0] : null;
-      let plan;
-      expect(() => { plan = ae.planAutoFill(st, lastPt, (lastPt || T0) * 1000 + 3600e3); }).not.toThrow();
-      let prevIdx = -1, prevDoneT = -Infinity;
-      for (const p of plan) {
-        const i = st.findIndex((s) => s.id === p.id);
-        expect(i).toBeGreaterThan(prevIdx); prevIdx = i;        // sorrendben
-        for (let k = 0; k < i; k++) if (!plan.some((q) => q.id === st[k].id)) expect(p.skips === undefined || plan.skips.some((x) => x.id === st[k].id)).toBe(true);
-        expect(Date.parse(p.done)).toBeGreaterThanOrEqual(prevDoneT); prevDoneT = Date.parse(p.done) - ae.ORDER_SLACK_SEC * 1000;
-        expect(ae.fillable(st[i])).toBe(true);                  // biztos, megerősített vagy valódi megállású javaslat
-        if (p.arrive) expect(Date.parse(p.done)).toBeGreaterThan(Date.parse(p.arrive));
-      }
-      // térképes javítás: bárhová koppint, nem dob
-      const any = pts[Math.floor(r() * Math.max(1, pts.length))];
-      expect(() => ae.dwellNear(pts, any ? any[1] : 45, any ? any[2] : 21, 400)).not.toThrow();
     }
   });
 
@@ -113,9 +91,5 @@ describe('stopMatch — fuzz: hibás / véletlen GPS-adaton sem dob, érvényes 
     expect(sm.buildCandidates([[T0, 45, 21, 0]])).toEqual([]);
     expect(sm.align([], [], [])).toEqual([]);
     expect(sm.align([{ loc: 'X' }], [], [{}])[0].status).toBe('unmatched');
-    expect(ae.planAutoFill(null, 1)).toEqual([]);
-    expect(ae.planAutoFill([{ id: 1, match_status: 'auto', gps_arrived_at: 'nem dátum', gps_left_at: 'x' }], T0, Date.now())).toEqual([]);
-    expect(ae.dwellNear([], 45, 21)).toBeNull();
-    expect(ae.dwellNear([[1, 45, 21]], NaN, 21)).toBeNull();
   });
 });
