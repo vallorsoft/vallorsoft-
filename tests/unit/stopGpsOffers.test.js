@@ -295,6 +295,13 @@ describe('runScan', () => {
     } finally { stops[1].done_at = null; stops[1].arrived_at = null; }
   });
 
+  test('az ajánlat viszi az állomás tervezett napját (a cégnév mellé)', async () => {
+    routes(1);
+    const items = await go.offersForDriver({ company_id: 7, email: 'a@b.ro' }, slot() + 5 * 60000, { orderIds: ['O1'] });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ stop_id: 2, kind: 'delivery', loc: 'Timișoara', firma: 'Y', planned: day });
+  });
+
   test('push-szöveg több ajánlatnál', () => {
     const p = go.scanPushPayload([{ fuvar_no: 'A1' }, { fuvar_no: 'A1' }, { fuvar_no: 'B2' }]);
     expect(p.body).toBe('Am găsit în GPS 3 etape nemarcate (A1, B2). Deschide aplicația și confirmă.');
@@ -386,6 +393,29 @@ describe('sofőr kliens: 🛰️ ikon (sofer-gps-tips.js)', () => {
     expect(b.el('gpsTipModal').style.display).toBe('flex');
     expect(b.el('gtBody').innerHTML).toMatch(/Timișoara/);
     expect(b.store.vs_gps_tips_snooze).toBeUndefined();
+  });
+
+  test('a cégnév után a tervezett lerakási nap is látszik', async () => {
+    const b = boot({ ok: true, enabled: true, items: [{ stop_id: 2, kind: 'delivery', event: 'both',
+      arrive: '2026-12-01T07:00:00Z', done: '2026-12-01T08:00:00Z', visit_from: 1,
+      loc: 'Copșa Mică, RO', firma: 'Rebat', planned: '2026-12-03' }] });
+    b.api.scan();
+    await tick(); await tick();
+    const html = b.el('gtBody').innerHTML;
+    const where = html.match(/<div class="gt-where">([\s\S]*?)<\/div>/)[1];
+    expect(where).toMatch(/Copșa Mică, RO · Rebat<span class="gt-plan">📅 Descărcare planificată: <b>[^<]*03[^<]*<\/b><\/span>/);
+  });
+
+  test('felrakásnál „Încărcare planificată", tervezett nap nélkül nincs dátum', async () => {
+    const b = boot({ ok: true, enabled: true, items: [
+      { stop_id: 1, kind: 'pickup', event: 'done', done: '2026-12-01T08:00:00Z', visit_from: 1, loc: 'Arad', firma: 'X', planned: '2026-12-01' },
+      { stop_id: 3, kind: 'delivery', event: 'arrive', arrive: '2026-12-01T09:00:00Z', visit_from: 2, loc: 'Deva', firma: 'Z', planned: null }] });
+    b.api.scan();
+    await tick(); await tick();
+    const html = b.el('gtBody').innerHTML;
+    expect(html).toMatch(/Arad · X<span class="gt-plan">📅 Încărcare planificată: <b>/);
+    expect(html).toMatch(/📍 Deva · Z<\/div>/);
+    expect((html.match(/gt-plan/g) || []).length).toBe(1);
   });
 
   test('kikapcsolt funkció → az ikon elrejtődik a betöltéskor', async () => {

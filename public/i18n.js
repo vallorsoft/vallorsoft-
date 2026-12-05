@@ -1279,6 +1279,8 @@
     'sof.gt.later':    { hu: 'Később', ro: 'Mai târziu' },
     'sof.gt.saved':    { hu: 'Mentve', ro: 'Salvat' },
     'sof.gt.badTime':  { hu: 'Érvénytelen idő', ro: 'Oră invalidă' },
+    'sof.gt.plannedLoad':   { hu: 'Tervezett felrakás', ro: 'Încărcare planificată' },
+    'sof.gt.plannedUnload': { hu: 'Tervezett lerakás',  ro: 'Descărcare planificată' },
     'sof.gt.scanTitle':{ hu: 'Elfelejtett állomás-gomb keresése a GPS-ben', ro: 'Caută în GPS etapele nemarcate' },
     'sof.gt.scanning': { hu: 'Keresés a GPS-ben…', ro: 'Caut în GPS…' },
     'sof.gt.none':     { hu: 'Nem találtam újat a GPS-ben.', ro: 'Nu am găsit nimic nou în GPS.' },

@@ -28,6 +28,14 @@
     return d.toLocaleString(window.I18N && window.I18N.get && window.I18N.get() === 'hu' ? 'hu-HU' : 'ro-RO',
       { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
+  function _planDay(v) {   // 'YYYY-MM-DD' → rövid nap + dátum (év nélkül), helyi szerint
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''));
+    if (!m) return '';
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString(window.I18N && window.I18N.get && window.I18N.get() === 'hu' ? 'hu-HU' : 'ro-RO',
+      { weekday: 'short', day: '2-digit', month: '2-digit' });
+  }
   function _local(v) {   // ISO → datetime-local (helyi idő)
     if (!v) return '';
     var d = new Date(v); if (isNaN(d.getTime())) return '';
@@ -96,6 +104,10 @@
     var pick = it.kind === 'pickup';
     var k = _key(it);
     var where = [it.loc, it.firma].filter(Boolean).join(' · ');
+    var plan = _planDay(it.planned);
+    var planHtml = plan ? '<span class="gt-plan">📅 '
+      + _e(pick ? _t('sof.gt.plannedLoad', 'Încărcare planificată') : _t('sof.gt.plannedUnload', 'Descărcare planificată'))
+      + ': <b>' + _e(plan) + '</b></span>' : '';
     var doneLbl = pick ? _t('sof.gt.loaded', 'Ai încărcat') : _t('sof.gt.unloaded', 'Ai descărcat');
     var q = it.event === 'arrive' ? _t('sof.gt.qArrive', 'Ești acum aici?')
       : it.event === 'done' ? (pick ? _t('sof.gt.qLoaded', 'Ai terminat încărcarea?') : _t('sof.gt.qUnloaded', 'Ai terminat descărcarea?'))
@@ -104,7 +116,7 @@
       + '<div class="gt-head"><span class="gt-kind ' + (pick ? 'pu' : 'de') + '">' + (pick ? _t('sof.gt.pickup', '⬆️ Încărcare') : _t('sof.gt.delivery', '⬇️ Descărcare')) + '</span>'
       + (it.seq ? '<span class="gt-no">#' + _e(it.seq) + '</span>' : '')
       + (it.fuvar_no ? '<span class="gt-no">' + _e(it.fuvar_no) + '</span>' : '') + '</div>'
-      + (where ? '<div class="gt-where">📍 ' + _e(where) + '</div>' : '')
+      + ((where || planHtml) ? '<div class="gt-where">' + (where ? '📍 ' + _e(where) : '') + planHtml + '</div>' : '')
       + '<div class="gt-q">' + _e(q) + '</div>';
     if (S.editKey === k) {
       html += '<div class="gt-edit">'
