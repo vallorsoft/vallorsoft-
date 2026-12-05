@@ -87,6 +87,41 @@ describe('detectCrossings', () => {
     expect(r.crossings[0].approx).toBe(true);
   });
 
+  test('többnapos hézag (külföldön nincs adat): a belépés a hézag utáni első romániai pont előtt', () => {
+    const IN_RO = [46.165, 20.80];   // ~5,6 km-re a határtól, Romániában
+    const t0 = 1000000;
+    const pts = [[t0, ARAD[0], ARAD[1]], [t0 + 3600, MAKO[0], MAKO[1]],      // ki, Makó a határ mellett
+      [t0 + 3 * 86400, IN_RO[0], IN_RO[1]], [t0 + 3 * 86400 + 3600, ARAD[0], ARAD[1]]];
+    const r = geo.detectCrossings(pts);
+    expect(r.crossings.map((c) => c.dir)).toEqual(['OUT', 'IN']);
+    const inc = r.crossings[1];
+    expect(inc.approx).toBe(true);
+    const back = Math.round(geo.distToBorderM(IN_RO[0], IN_RO[1]) / geo.HOLE_SPEED_MS);
+    expect(inc.t).toBe(t0 + 3 * 86400 - back);        // ~5 perccel az első romániai pont előtt
+    expect([inc.from, inc.to]).toEqual([t0 + 3600, t0 + 3 * 86400]);
+  });
+
+  test('hézag kilépéskor: az idő az utolsó romániai pont után', () => {
+    const t0 = 2000000;
+    const r = geo.detectCrossings([[t0, ARAD[0], ARAD[1]], [t0 + 86400, MAKO[0], MAKO[1]], [t0 + 86400 + 600, 46.25, 20.15]]);
+    const out = r.crossings[0];
+    expect(out.dir).toBe('OUT');
+    expect(out.t).toBe(t0 + Math.round(geo.distToBorderM(ARAD[0], ARAD[1]) / geo.HOLE_SPEED_MS));
+  });
+
+  test('ismert kiinduló oldal (kint volt): már az első romániai pont is belépést jelez', () => {
+    const t0 = 3000000;
+    const pts = [[t0, 46.165, 20.80], [t0 + 600, ARAD[0], ARAD[1]]];
+    expect(geo.detectCrossings(pts).crossings).toEqual([]);                     // ismeretlen kiinduló oldal
+    const r = geo.detectCrossings(pts, { initialState: false, notBefore: t0 - 86400 });
+    expect(r.crossings.map((c) => [c.dir, c.approx, c.from, c.to])).toEqual([['IN', true, t0 - 86400, t0]]);
+    expect(r.crossings[0].t).toBeLessThan(t0);
+    expect(r.crossings[0].t).toBeGreaterThan(t0 - 900);
+    // a becsült idő nem mehet az előző ismert átlépés elé
+    const r2 = geo.detectCrossings(pts, { initialState: false, notBefore: t0 - 60 });
+    expect(r2.crossings[0].t).toBe(t0 - 60);
+  });
+
   test('Konstanca kikötőjében mozgás nem okoz átlépést', () => {
     const r = geo.detectCrossings(track([44.20, 28.55], [44.08, 28.70], 60, 0));
     expect(r.crossings).toHaveLength(0);

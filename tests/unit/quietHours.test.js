@@ -61,6 +61,29 @@ describe('quietHours', () => {
   });
 });
 
+describe('quietHours: csendes időben esedékes futás halasztása', () => {
+  test('éjjel esedékes napi futás nem marad ki: a csend végén (+ szórás) egyszer lefut', () => {
+    jest.useFakeTimers();
+    const old = process.env.DB_QUIET_HOURS;
+    try {
+      process.env.DB_QUIET_HOURS = '23-5';
+      jest.setSystemTime(at('2026-12-02T21:30:00Z'));   // 23:30 → csend
+      const calls = [];
+      q.guardTimers(() => { setInterval(() => calls.push('tick'), 60 * 1000); });
+      jest.advanceTimersByTime(5 * 60 * 1000);          // 5 tick csendben → egy halasztott futás
+      expect(calls).toEqual([]);
+      // a csend vége 05:00 (5,5 óra múlva) + legfeljebb 5 perc szórás
+      jest.setSystemTime(at('2026-12-03T03:06:00Z'));
+      jest.advanceTimersByTime(5.5 * 3600 * 1000 + 6 * 60 * 1000);
+      expect(calls.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      process.env.DB_QUIET_HOURS = old;
+      if (old === undefined) delete process.env.DB_QUIET_HOURS;
+      jest.useRealTimers();
+    }
+  });
+});
+
 describe('schedulerLeader csendes időben', () => {
   const leader = require('../../lib/schedulerLeader');
   afterEach(() => { leader._reset(); jest.useRealTimers(); delete process.env.DB_QUIET_HOURS; });

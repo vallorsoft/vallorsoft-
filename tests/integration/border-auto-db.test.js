@@ -162,6 +162,58 @@ d('Valódi DB — automatikus határátlépés a GPS-ből', () => {
     expect(after.hataratok).toHaveLength(2);
   });
 
+  // ── GPS-hézag a hazaúton (a nyomkövető külföldön nem küldött adatot) ──
+  const NADLAC_RO = [46.165, 20.80];    // Romániában, ~5,6 km-re a határtól
+  const roHM = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/Bucharest', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+
+  test('kilépés után napokig nincs adat, majd csak romániai pontok → a BELÉPÉS mégis megvan', async () => {
+    await gpsDay('2026-07-01', track(ARAD, MAKO, 60, dayStart('2026-07-01') + 7 * 3600));
+    expect((await borderAuto.scanRound({ vehicles: 10 })).inserted).toBe(1);        // a kilépés
+    // 07-02 … 07-03: semmi; 07-04 10:00-tól a nyomkövető már Romániában jelentkezik
+    await gpsDay('2026-07-04', track(NADLAC_RO, ARAD, 60, dayStart('2026-07-04') + 10 * 3600));
+    const r = await borderAuto.scanRound({ vehicles: 10 });
+    expect(r.inserted).toBe(1);
+    const rows = (await pool.query("SELECT tip, created_at, locatie FROM border_crossings WHERE source='auto' ORDER BY created_at")).rows;
+    expect(rows.map((x) => x.tip)).toEqual(['Iesire', 'Intrare']);
+    // a belépés: az első romániai pont (10:00) előtt annyival, amennyi a határtól oda ~60 km/h-val
+    expect(roHM(rows[1].created_at)).toMatch(/^04, 09:5\d$/);
+    expect(rows[1].locatie).toMatch(/\(≈\)$/);
+    // ismételt átnézés nem kettőz (a becsült idő a hézagon belül bárhová eshet)
+    await pool.query('UPDATE gps_track_days SET border_scanned_at = NULL');
+    expect((await borderAuto.scanRound({ vehicles: 10 })).inserted).toBe(0);
+  });
+
+  test('a hézagon belül már rögzített (más becsült idejű) belépést nem kettőzi', async () => {
+    await gpsDay('2026-07-01', track(ARAD, MAKO, 60, dayStart('2026-07-01') + 7 * 3600));
+    await borderAuto.scanRound({ vehicles: 10 });
+    await pool.query(
+      `INSERT INTO border_crossings (email_sofer, tip, tara, created_at, company_id, rendszam, source)
+       VALUES ($1,'Intrare','RO','2026-07-02T12:00:00Z',$2,$3,'auto')`, [SOFER.email, cid, PLATE]);
+    await gpsDay('2026-07-04', track(NADLAC_RO, ARAD, 60, dayStart('2026-07-04') + 10 * 3600));
+    expect((await borderAuto.scanRound({ vehicles: 10 })).inserted).toBe(0);
+  });
+
+  test('10 napnál régebbi utolsó GPS-pont: a kiinduló oldal az utolsó automata átlépésből jön', async () => {
+    await gpsDay('2026-07-01', track(ARAD, MAKO, 60, dayStart('2026-07-01') + 7 * 3600));
+    await borderAuto.scanRound({ vehicles: 10 });
+    await gpsDay('2026-07-20', track(NADLAC_RO, ARAD, 60, dayStart('2026-07-20') + 8 * 3600));
+    expect((await borderAuto.scanRound({ vehicles: 10 })).inserted).toBe(1);
+    const inRow = (await pool.query("SELECT created_at FROM border_crossings WHERE source='auto' AND tip='Intrare'")).rows[0];
+    expect(roHM(inRow.created_at)).toMatch(/^20, 07:5\d$/);
+  });
+
+  test('a friss napok elsőbbséget kapnak a régi (visszatöltött) előzmény előtt', async () => {
+    const day = async (n) => (await pool.query(`SELECT (CURRENT_DATE - ${n})::text AS d`)).rows[0].d;
+    const ds = (dd) => Date.parse(dd + 'T00:00:00Z') / 1000 - 2 * 3600;
+    const old = await day(200), recent = await day(1);
+    await gpsDay(old, track(ARAD, [46.2, 21.5], 60, ds(old) + 8 * 3600));            // régi, csak Romániában
+    await gpsDay(recent, track(ARAD, MAKO, 60, ds(recent) + 7 * 3600));               // tegnap kilépett
+    const r = await borderAuto.scanRound({ vehicles: 1 });
+    expect(r.inserted).toBe(1);
+    const scanned = (await pool.query('SELECT day::text AS d, border_scanned_at IS NOT NULL AS s FROM gps_track_days ORDER BY day')).rows;
+    expect(scanned).toEqual([{ d: old, s: false }, { d: recent, s: true }]);
+  });
+
   test('másik cég nem látja az automata sort', async () => {
     await seedTrip();
     await borderAuto.scanRound({ vehicles: 10 });
