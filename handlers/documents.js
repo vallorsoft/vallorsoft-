@@ -238,6 +238,14 @@ handlers.orderDocSaveSigned = async function (req, res, args) {
     }
   };
 
+// A menetlevél-lista sorrendje: NEM a beküldés sorrendje — a Sosire (érkezés)
+// NAPJA szerint (helyi idő), azon belül a legmagasabb záró km elöl (a km-óra
+// csak nő, így egy napon belül a később zárt menetlevél kerül felülre), végül
+// a pontos érkezési / kitöltési időpont.
+const WB_LIST_ORDER = `ORDER BY (COALESCE(erkezes_dt, indulas_dt, data_completare) AT TIME ZONE 'Europe/Bucharest')::date DESC NULLS LAST,
+                  km_sfarsit DESC NULLS LAST,
+                  COALESCE(erkezes_dt, indulas_dt, data_completare) DESC NULLS LAST, data_completare DESC NULLS LAST`;
+
 handlers.getFuvarlevelek = async function (req, res, args) {
     try {
       if (!req.session.user) return res.json({ result: [] });
@@ -256,16 +264,18 @@ handlers.getFuvarlevelek = async function (req, res, args) {
         // A cég menetlevelei: elsődlegesen company_id szerint (túléli a sofőr
         // törlését), fallback a régi email-egyezés (még nem horgonyzott sorok).
         r = await pool.query(
-          `SELECT id, file_name, numar_fisa, email_sofer, nume_sofer, data_completare, total_km, consum_100, numar_camion, order_ids
+          `SELECT id, file_name, numar_fisa, email_sofer, nume_sofer, data_completare, total_km, consum_100, numar_camion, order_ids,
+                  indulas_dt, erkezes_dt, km_sfarsit
            FROM fuvarlevelek WHERE company_id = $2 OR email_sofer = ANY($1)
-           ORDER BY COALESCE(erkezes_dt, indulas_dt, data_completare) DESC LIMIT 200`,
+           ${WB_LIST_ORDER} LIMIT 200`,
           [emails, cid]
         );
       } else {
         r = await pool.query(
-          `SELECT id, file_name, numar_fisa, email_sofer, nume_sofer, data_completare, total_km, consum_100, numar_camion, order_ids
+          `SELECT id, file_name, numar_fisa, email_sofer, nume_sofer, data_completare, total_km, consum_100, numar_camion, order_ids,
+                  indulas_dt, erkezes_dt, km_sfarsit
            FROM fuvarlevelek WHERE email_sofer = $1
-           ORDER BY COALESCE(erkezes_dt, indulas_dt, data_completare) DESC LIMIT 200`,
+           ${WB_LIST_ORDER} LIMIT 200`,
           [me.email]
         );
       }

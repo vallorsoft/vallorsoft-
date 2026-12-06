@@ -3140,6 +3140,17 @@ function wbDlBadge(f){
   var tip=m.txt+(when?' · '+when:'')+(f.dl_by?' · '+f.dl_by:'');
   return '<span class="wb-dl-badge" title="'+esc(tip)+'" style="display:inline-block;margin-right:6px;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:800;background:'+m.bg+';color:'+m.fg+';border:1px solid '+m.bd+';cursor:pointer;" onclick="WaybillDocs.openManage(\''+esc(f.id)+'\')">'+m.ico+' '+esc(m.txt)+'</span>';
 }
+// A menetlevél-lista dátum-oszlopa: az út vége (Sosire napja) + záró km — ez
+// adja a sorrendet is (a beküldés ideje csak halványan, alatta).
+function wbListWhen(f){
+  var d=function(x){ try{ return x?new Date(x).toLocaleDateString(t('sof.locale')||'ro-RO',{timeZone:'Europe/Bucharest'}):''; }catch(_){ return ''; } };
+  var end=d(f.erkezes_dt||f.indulas_dt), start=d(f.indulas_dt);
+  var km=Number(f.km_sfarsit)>0?Number(f.km_sfarsit).toLocaleString(t('sof.locale')||'ro-RO')+' km':'';
+  var main=end?((start&&start!==end?esc(start)+' → ':'')+'<b>'+esc(end)+'</b>'):'—';
+  var sub=f.data_completare?t('cs.wbSubmitted',{d:new Date(f.data_completare).toLocaleString(t('sof.locale')||'ro-RO')}):'';
+  return main+(km?' <span style="color:var(--text-primary);font-weight:600;">· '+esc(km)+'</span>':'')
+    +(sub?'<div style="font-size:11px;color:var(--text-muted);">'+esc(sub)+'</div>':'');
+}
 function loadReceivedFuvarlevelek(){
   try{ if(window.DocInbox) DocInbox.mount(); }catch(e){}
   loadMissingWaybills();
@@ -3152,7 +3163,7 @@ function loadReceivedFuvarlevelek(){
       +`<td style="white-space:nowrap;">${wbDlBadge(f)}<b style="color:#6366f1;">${esc(f.numar_fisa||'—')}</b></td>`
       +`<td><b style="color:var(--text-primary);">${esc(f.file_name||'—')}</b>${fuvAnomalyBadge(f)}${wbDocCheckBadge(f)}</td>`
       +`<td>${esc(f.nume_sofer||f.email_sofer||'—')}</td>`
-      +`<td>${f.data_completare?new Date(f.data_completare).toLocaleString('hu-HU'):'—'}</td>`
+      +`<td>${wbListWhen(f)}</td>`
       +`<td style="display:flex;gap:6px;flex-wrap:wrap;">`
         +`<button class="btn ghost" style="padding:5px 10px;" onclick="openPdfView('${f.id}')">👁 PDF</button>`
         +`<button class="btn primary" style="padding:5px 10px;" onclick="openFuvEdit('${f.id}')">${t('cs.editLong')}</button>`

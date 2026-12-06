@@ -464,79 +464,78 @@ handlers.getMyAssignedVehicle = async function (req, res, args) {
   };
 
 // ─── Jármű utolsó ismert menetlevél-értékei (üzemanyag + km-óra átvitel) ───
-// Egy adott rendszámhoz a cég legutóbbi menetleveléből a záró üzemanyag-szint
-// (cant_sfarsit) és a záró km-óra állás (km_sfarsit), ha rögzítve volt (>0).
-// Ezek lesznek a következő menetlevél kezdő értékei (a sofőr felül tudja írni):
-// a folytonos tankszint- és km-nyilvántartáshoz. A két érték egymástól
-// FÜGGETLENÜL a legutóbbi olyan menetlevélből jön, ahol az adott mező ki volt
-// töltve (>0) — így egy hiányos sor nem rontja el a másik átvitelt.
+// A következő menetlevél kezdő km-óra állása és kezdő üzemanyag-szintje MINDIG
+// az utolsó menetlevél ZÁRÓ értéke (a sofőr felül tudja írni).
 //
-// SORBAVÉTEL: a „legutóbbi" menetlevelet KIZÁRÓLAG a sofőr/manager/admin által a
-// menetlevélbe beírt ÉRKEZÉSI (erkezes_dt), fallback INDULÁSI (indulas_dt) dátum
-// szerint rendezzük — NEM a kitöltés/létrehozás dátuma (data_completare) szerint.
-// Így a következő menetlevél kezdő km/üzemanyag értéke a valóban legkésőbb
-// ÉRKEZETT út záró értékéből jön. (A beírt dátummal nem rendelkező sor csak
-// akkor jöhet szóba, ha nincs dátumozott — NULLS LAST.)
+// Melyik az „utolsó" menetlevél? NEM a beküldés sorrendje: a jármű menetlevelei
+// közül az, amelyikben a LEGMAGASABB a záró km (a km-óra csak nő), egyezésnél a
+// legkésőbbi érkezés (Sosire) dátuma, végül a legkésőbbi kitöltés. A km és az
+// üzemanyag UGYANABBÓL a menetlevélből jön; ha ott az üzemanyag nincs kitöltve,
+// a legutóbbi olyan menetlevélből, ahol ki volt (ugyanilyen sorrendben).
+//
+// Rendszám nélkül a sofőr SAJÁT utolsó menetlevele (érkezés dátuma, majd záró km
+// szerint) — más járműé nem jöhet, mert a km-óra járművenként más.
+// A hó-végi GPS-pillanatkép csak akkor ad értéket, ha a járműnek még nincs
+// menetlevele (a GPS-km nem azonos a műszerfal km-órájával).
 //
 // A rendszám normalizálva illeszkedik (szóköz/kötőjel-független). Sofőr +
 // Admin/Manager hívhatja (mind készít menetlevelet); minden lekérdezés cégre
 // szűrve. Visszafelé kompatibilis: a `level` mező = az üzemanyag-szint (régi név).
 handlers.getLastVehicleReadings = async function (req, res, args) {
     try {
-      if (!req.session.user || !['Sofer', 'Admin', 'Manager'].includes(req.session.user.pozicio)) {
+      const u = req.session.user;
+      if (!u || !['Sofer', 'Admin', 'Manager'].includes(u.pozicio)) {
         return res.json({ result: { ok: false } });
       }
-      const cid = req.session.user.company_id;
+      const cid = u.company_id;
       const plate = normalizePlate(Array.isArray(args) ? args[0] : args);
-      if (!cid || !plate) return res.json({ result: { ok: true, fuel: null, km: null, level: null } });
+      const email = String(u.email || '').toLowerCase().trim();
+      const byDriver = !plate && u.pozicio === 'Sofer' && !!email;
+      if (!cid || (!plate && !byDriver)) return res.json({ result: { ok: true, fuel: null, km: null, level: null } });
+
       const norm = `UPPER(REGEXP_REPLACE(COALESCE(numar_camion, ''), '[^A-Za-z0-9]', '', 'g'))`;
-      // Sorbavétel a beírt érkezési (fallback indulási) dátum szerint. Az érkezés
-      // TIMESTAMPTZ-jét is visszaadjuk, hogy a hó-végi snapshot idejével össze
-      // tudjuk hasonlítani (a snapshot csak akkor nyer, ha nála NEM RÉGEBBI).
-      const seqOrder = `ORDER BY COALESCE(erkezes_dt, indulas_dt) DESC NULLS LAST LIMIT 1`;
-      const r = await pool.query(
-        `SELECT
-           (SELECT cant_sfarsit FROM fuvarlevelek
-             WHERE (company_id = $1 OR email_sofer IN (SELECT email FROM users WHERE company_id = $1))
-               AND ${norm} = $2 AND cant_sfarsit IS NOT NULL AND cant_sfarsit > 0
-             ${seqOrder}) AS fuel,
-           (SELECT km_sfarsit FROM fuvarlevelek
-             WHERE (company_id = $1 OR email_sofer IN (SELECT email FROM users WHERE company_id = $1))
-               AND ${norm} = $2 AND km_sfarsit IS NOT NULL AND km_sfarsit > 0
-             ${seqOrder}) AS km,
-           (SELECT COALESCE(erkezes_dt, indulas_dt) FROM fuvarlevelek
-             WHERE (company_id = $1 OR email_sofer IN (SELECT email FROM users WHERE company_id = $1))
-               AND ${norm} = $2
-             ${seqOrder}) AS last_arr`,
-        [cid, plate]);
-      const row = r.rows[0] || {};
-      let fuel = (row.fuel != null && isFinite(Number(row.fuel))) ? Number(row.fuel) : null;
-      let km   = (row.km   != null && isFinite(Number(row.km)))   ? Number(row.km)   : null;
+      const scope = `(company_id = $1 OR email_sofer IN (SELECT email FROM users WHERE company_id = $1))`;
+      const filter = byDriver ? `LOWER(email_sofer) = $2` : `${norm} = $2`;
+      const arr = `COALESCE(erkezes_dt, indulas_dt)`;
+      // Jármű: a km-óra a döntő (csak nő), utána a Sosire dátuma. Sofőr (több
+      // jármű is lehet): a Sosire dátuma a döntő, utána a km.
+      const order = byDriver
+        ? `ORDER BY ${arr}::date DESC NULLS LAST, km_sfarsit DESC NULLS LAST, data_completare DESC NULLS LAST`
+        : `ORDER BY km_sfarsit DESC NULLS LAST, ${arr} DESC NULLS LAST, data_completare DESC NULLS LAST`;
+      const key = byDriver ? email : plate;
 
-      // Hó-végi GPS snapshot: ha van, és a snapshot ÚJABB, mint az utolsó
-      // menetlevél érkezése (fallback indulása), akkor a snapshot mileage /
-      // fuel_level felülírja a pre-fill értékeket. Best-effort: ha a tábla nem
-      // létezik (migráció még nem futott le) vagy a lekérdezés dob, a régi
-      // logika érvényben marad. A cross-tenant izoláció: cégre + plate-re szűrt.
-      try {
-        const s = await pool.query(
-          `SELECT mileage, fuel_level, snapped_at FROM gps_month_end_snapshots
-            WHERE company_id = $1
-              AND UPPER(REGEXP_REPLACE(COALESCE(rendszam,''), '[^A-Za-z0-9]', '', 'g')) = $2
-            ORDER BY year DESC, month DESC LIMIT 1`,
-          [cid, plate]);
-        const snap = s.rows[0];
-        if (snap && snap.snapped_at) {
-          const lastArr = row.last_arr ? new Date(row.last_arr) : null;
-          const snapAt = new Date(snap.snapped_at);
-          if (!lastArr || snapAt > lastArr) {
-            if (snap.mileage != null && isFinite(Number(snap.mileage))) km = Number(snap.mileage);
-            if (snap.fuel_level != null && isFinite(Number(snap.fuel_level))) fuel = Number(snap.fuel_level);
+      const last = (await pool.query(
+        `SELECT id, km_sfarsit, cant_sfarsit, ${arr} AS last_arr FROM fuvarlevelek
+          WHERE ${scope} AND ${filter} AND km_sfarsit IS NOT NULL AND km_sfarsit > 0
+          ${order} LIMIT 1`, [cid, key])).rows[0] || null;
+      const num = (v) => (v != null && v !== '' && isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+      let km = last ? num(last.km_sfarsit) : null;
+      let fuel = last ? num(last.cant_sfarsit) : null;
+      if (fuel == null) {
+        const f = (await pool.query(
+          `SELECT cant_sfarsit FROM fuvarlevelek
+            WHERE ${scope} AND ${filter} AND cant_sfarsit IS NOT NULL AND cant_sfarsit > 0
+            ${order} LIMIT 1`, [cid, key])).rows[0];
+        if (f) fuel = num(f.cant_sfarsit);
+      }
+
+      // Hó-végi GPS-pillanatkép: CSAK ha a menetlevelekből nincs érték (új jármű).
+      if (!byDriver && (km == null || fuel == null)) {
+        try {
+          const s = await pool.query(
+            `SELECT mileage, fuel_level FROM gps_month_end_snapshots
+              WHERE company_id = $1
+                AND UPPER(REGEXP_REPLACE(COALESCE(rendszam,''), '[^A-Za-z0-9]', '', 'g')) = $2
+              ORDER BY year DESC, month DESC LIMIT 1`, [cid, plate]);
+          const snap = s.rows[0];
+          if (snap) {
+            if (km == null) km = num(snap.mileage);
+            if (fuel == null) fuel = num(snap.fuel_level);
           }
-        }
-      } catch (_) { /* migráció nélkül vagy tábla-hiba: régi viselkedés */ }
+        } catch (_) { /* migráció nélkül vagy tábla-hiba: nincs tartalék */ }
+      }
 
-      return res.json({ result: { ok: true, fuel: fuel, km: km, level: fuel } });
+      return res.json({ result: { ok: true, fuel: fuel, km: km, level: fuel, from: last ? last.id : null } });
     } catch (err) {
       console.error('getLastVehicleReadings hiba:', err);
       return res.json({ result: { ok: false } });

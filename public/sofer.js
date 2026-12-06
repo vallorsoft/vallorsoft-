@@ -744,6 +744,8 @@ function draftRestore(draft) {
   document.getElementById('fCantInc').value = draft.cantInc || '0';
   document.getElementById('fCantSf').value = draft.cantSf || '0';
   document.getElementById('fMentiuni').value = draft.mentiuni || '';
+  // a piszkozat értéke a sofőré — az előtöltés ne írja felül
+  ['fKmInc','fCantInc'].forEach(function (id) { var e = document.getElementById(id); if (e) e.removeAttribute('data-autofill'); });
 
   // Útvonal pontok visszaállítása
   document.getElementById('puncteContainer').innerHTML = '';
@@ -2227,7 +2229,7 @@ function fuvarStep2(allowEmpty) {
     if (!remEl.value && _myAssignedVehicle.rendszam_remorca) remEl.value = _myAssignedVehicle.rendszam_remorca;
   }
   // Kezdő üzemanyag-szint átvitel az adott jármű utolsó menetleveléből.
-  if (camEl.value) prefillWaybillReadings(camEl.value);
+  prefillWaybillReadings(camEl.value || '');
 
   // Indulás/érkezés dátum előtöltése a TÉNYLEGES állomás-időből (incarcat_at /
   // descarcat_at), fallback a fuvar tervezett dátumára (data_incarcare/descarcare).
@@ -2453,7 +2455,7 @@ function attachDraftListeners() {
   if (camEl && !camEl._fuelBound) {
     camEl._fuelBound = true;
     camEl.addEventListener('change', function() {
-      if (camEl.value) prefillWaybillReadings(camEl.value.trim());
+      prefillWaybillReadings((camEl.value || '').trim());
     });
   }
   // Dinamikus sorok figyelése MutationObserver-rel
@@ -4614,6 +4616,7 @@ function _submitFuvarlevelSend() {
         document.getElementById('fCantInc').value = '0';
         document.getElementById('fCantSf').value = '0';
         document.getElementById('fMentiuni').value = '';
+        ['fKmInc','fCantInc'].forEach(function (id) { var e = document.getElementById(id); if (e) e.removeAttribute('data-autofill'); });
         document.getElementById('fIndulasDt').value = '';
         document.getElementById('fErkezesDt').value = '';
         _diurnaLastKey = '';
@@ -5066,25 +5069,33 @@ function _loadMyVehicleBattery(plate) {
 }
 
 // A menetlevél kezdő üzemanyag-szintjének ÉS kezdő km-óra állásának előtöltése
-// az adott rendszám utolsó menetleveléből (záró érték → új kezdő érték). Mindkét
-// mezőt CSAK akkor tölti, ha üres/0 (a sofőr által beírt értéket sosem írjuk
-// felül). A rendszám kézzel átírható, ezért a plate paramétert adjuk át.
+// az utolsó menetlevél ZÁRÓ értékeiből (a szerver dönti el, melyik az utolsó:
+// a jármű legmagasabb záró km-e + a legkésőbbi Sosire). A mezőt akkor tölti,
+// ha üres/0, VAGY ha a benne lévő értéket is az előtöltés írta (rendszám-váltás
+// után az új jármű értéke jön) — a sofőr által beírt értéket sosem írjuk felül.
+// Rendszám nélkül a szerver a sofőr saját utolsó menetlevelét veszi.
 function _fillIfEmpty(el, val) {
   if (!el || val == null) return;
   var now = String(el.value || '').trim();
-  if (now !== '' && now !== '0') return;   // már beírt / átvitt érték — nem nyúlunk hozzá
+  var auto = el.getAttribute('data-autofill');
+  if (now !== '' && now !== '0' && !(auto != null && auto === now)) return;   // a sofőr írta — nem nyúlunk hozzá
   el.value = val;
+  el.setAttribute('data-autofill', String(val));
+  try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
 }
 function prefillWaybillReadings(plate) {
   var incEl = document.getElementById('fCantInc');   // kezdő üzemanyag
   var kmEl  = document.getElementById('fKmInc');      // kezdő km-óra
-  if (!plate || (!incEl && !kmEl)) return;
-  // Ha mindkét kezdő mezőben már van érték, nincs mit tenni.
-  var fuelBusy = !incEl || (String(incEl.value || '').trim() !== '' && String(incEl.value || '').trim() !== '0');
-  var kmBusy   = !kmEl  || (String(kmEl.value  || '').trim() !== '' && String(kmEl.value  || '').trim() !== '0');
-  if (fuelBusy && kmBusy) return;
+  if (!incEl && !kmEl) return;
+  var mine = function(el) {
+    if (!el) return true;
+    var v = String(el.value || '').trim();
+    var auto = el.getAttribute('data-autofill');
+    return v !== '' && v !== '0' && !(auto != null && auto === v);
+  };
+  if (mine(incEl) && mine(kmEl)) return;              // mindkettőt a sofőr írta
   fetch('/api/execute', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ functionName: 'getLastVehicleReadings', arguments: [plate] }) })
+    body: JSON.stringify({ functionName: 'getLastVehicleReadings', arguments: [String(plate || '').trim()] }) })
   .then(function(r) { return r.json(); }).then(function(d) {
     var res = d && d.result;
     if (!res || !res.ok) return;
