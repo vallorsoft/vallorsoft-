@@ -14,6 +14,15 @@
 
 ---
 
+## 2026-12-06 — 📑 Menetlevél-iratok: a kézzel a fuvarhoz csatolt irat nem esik ki „más referencia” miatt (PR #PRNUM)
+- **Bejelentés:** a felhasználó egy aláírt fuvar-megbízást (COMANDA TRANSPORT) kifejezetten a fuvarhoz töltött fel, a rendszer mégis „❌ Nem ehhez a menetlevélhez tartozik — egyik fuvarral sem egyezik · más referencia NR822823” jelzéssel elutasította.
+- **Gyökér:** a menetlevél irat-ellenőrzése ügyfelenként megtanulja, melyik felirat után áll a referencia. Ennél az ügyfélnél a tanult felirat utáni érték („NR8228/23”) nem egyezett betű szerint a fuvar referenciájával → „más referencia” → a pontszám a párosítási küszöb alá esett, és a fuvarhoz kötött iratot a tartalék-út is eldobta. A felhasználó kézi kötése így semmit nem ért.
+- **Javítás (`lib/waybillDocCheck.js`):**
+  - a felhasználó által a fuvarhoz csatolt irat (`order_id`) tanult-referencia eltérés esetén sem esik ki: 🟡 ellenőrizendőként a fuvar helyére kerül (✓-vel megerősíthető), a ⚠️ „más referencia” jelzés látszik mellette;
+  - referencia-összevetés `refSame`: a „Nr”/„No” előtag és az elválasztók („8228-26” ↔ „8228/26”) nem okoznak hamis eltérést; ha a fuvar referenciája máshol szerepel a szövegben, a tanult felirat nem számít ellentmondásnak;
+  - ha a felhasználó ✓-zza a „más referencia” jelzésű iratot, és jobb felirat nem tanulható, a téves tanult felirat törlődik.
+- Kézi kötés nélkül a más referenciájú irat továbbra is kiszűrődik (a PR #668 szabálya marad). Teszt +4 eset; **2854 Jest zöld** (valós Postgres 16).
+
 ## 2026-12-06 — 📊 Statisztika: „Cég helyzete" áttekintés, valódi időszak-összehasonlítás, statisztikai kereső (PR #705)
 - **Kérés:** a statisztika megjelenése, kereshetősége és viszonyítása nem átlátható. Teljes átrendezés és bővítés kell, hogy aki ránéz, azonnal tudja, hol tart a cég.
 - **Feltárt hibák:**

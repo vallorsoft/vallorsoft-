@@ -234,3 +234,35 @@ describe('tartalék — a fuvarhoz kötött, de nem párosítható irat nem „h
     expect(s.level).toBe('review');
   });
 });
+
+describe('kézzel a fuvarhoz csatolt irat — a tévesen tanult referencia nem dobja el', () => {
+  const A = Object.assign({}, ORD_A, { client_id: 12, ref: '8228-26' });
+  const learn = { patterns: { 'client:12|order': 'comanda transport' }, weights: {} };
+  const TXT = 'COMANDA TRANSPORT NR8228/23\nBeneficiar: VESNA GC SRL CUI RO25871352\nIncarcare: Arad\nDescarcare: Cluj-Napoca';
+
+  test('a fuvarhoz kötött irat 🟡 ellenőrizendőként a helyére kerül, nem „más fuvaré"', () => {
+    const r = chk.evaluate({ orders: [A], requiredIds: ['A'], ownCui: OWN, learn,
+      docs: [doc(1, TXT, { order_id: 'A' })] });
+    expect(r.foreign).toEqual([]);
+    const s = r.orders[0].slots.find((x) => x.doc_id === 1);
+    expect(s).toBeTruthy();
+    expect(s.level).toBe('review');
+  });
+
+  test('kézi kötés nélkül a más referenciájú irat továbbra is kiszűrve', () => {
+    const r = chk.evaluate({ orders: [A], requiredIds: ['A'], ownCui: OWN, learn, docs: [doc(1, TXT)] });
+    expect(r.foreign.map((f) => f.doc_id)).toEqual([1]);
+  });
+
+  test('referencia-összevetés: előtag és elválasztó nem okoz eltérést', () => {
+    expect(chk.refSame('nr822826', '8228-26')).toBe(true);
+    expect(chk.refSame('po99001', 'PO-88123')).toBe(false);
+    expect(chk.refSame('nr822823', '8228-26')).toBe(false);
+  });
+
+  test('ha a fuvar referenciája máshol szerepel a szövegben, a tanult felirat nem ellentmondás', () => {
+    const t = TXT + '\nReferinta client: 8228-26';
+    const sc = chk.scoreDocOrder(doc(1, t), A, 'client', OWN, learn);
+    expect(sc.refMismatch).toBeNull();
+  });
+});
