@@ -14,6 +14,14 @@
 
 ---
 
+## 2026-12-06 — 🏢 Menetlevél: a fuvar-azonosítók helyett a megbízó cégek neve (PR #701)
+- **Kérés:** a menetlevélre a megbízó cégek nevét írjuk fel a fuvar-ID-k helyett.
+- **Nyomtatott menetlevél** (`/api/pdf-download/:id`, `routes/soferApi.js` `buildWaybillHtml` — ugyanez kerül a csoportos PDF-be és a cég-archívumba is): az „ID-uri cursă: CMD-…" sor helyett **„Client: …"** (több megbízónál „Clienți: …") a menetlevél fuvarjainak megbízóival. A nevek a menetlevélen rögzített fuvar-sorrendben, ismétlés nélkül (kis-/nagybetű és szóköz nem számít); a fuvar `client` szövege az elsődleges, üresen a hozzá kötött ügyfél-törzs (`clients.denumire`) neve; fuvar nélküli menetlevélen „—". Új közös segéd: `waybillClientNames(db, cid, orderIds)` (csak a saját cég fuvarjai).
+- **A sofőr saját nyomtatványán a sor nem jelenik meg** — a megbízó cég neve a sofőrhöz továbbra sem megy ki (PR #304-es szabály); az iroda (Admin/Manager) nyomtatványán ott van.
+- A menetlevél-szerkesztő „Fuvar ID-k" mezője változatlan (a menetlevél ↔ fuvar kötés továbbra is a fuvar-azonosítóval él).
+- Mellékjavítás: `lib/uitFormat.js` `sanitizeUitPhoto` előbb a méretet ellenőrzi, és a tiltott karaktert keresi (nem az egész szöveget illeszti) — a nagy (MB-os) feltöltésnél a régi `^[…]+$` regex időnként kimerítette a regex-motor vermét (`RangeError`, időnként elbukó teszt).
+- **Teszt:** `tests/integration/fuvarlevelek-db.test.js` új eset (valós DB: sorrend, ismétlés, ügyfél-törzs tartalék, más cég fuvarja nem jelenik meg, egyes / többes szám, fuvar nélkül „—", sofőr-nézet); **2808 Jest zöld**.
+
 ## 2026-12-06 — 🔍 Menetlevél kézi ellenőrzése a GPS-ből: minden pontot átnéz és a biztos hibákat javítja (PR #700)
 - **Kérés:** a menetleveleket lehessen kézzel ellenőriztetni — a rendszer nézze át minden pontját, és javítsa.
 - **🔍 Ellenőrzés a GPS-ből** gomb a menetlevél-szerkesztőben (admin + manager, a „+ Pont" mellett). A szerver a háttérben fut (`lib/waybillManualCheck.js`, a kérés azonnal válaszol, a kliens 3 mp-enként figyeli), lépései:

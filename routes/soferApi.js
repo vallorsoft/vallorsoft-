@@ -476,6 +476,33 @@ function escHtml(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
 
+// A menetlevél fuvarjainak megbízó cégei (egyedi nevek, a menetlevélen rögzített
+// fuvar-sorrendben). Csak a saját cég fuvarjai; a `client` szöveg az elsődleges,
+// üresen a hozzá kötött ügyfél-törzs (`clients.denumire`) neve. Hiba → üres lista.
+async function waybillClientNames(db, cid, orderIds) {
+  const ids = (Array.isArray(orderIds) ? orderIds : []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 200);
+  if (!ids.length) return [];
+  let rows = [];
+  try {
+    rows = (await db.query(
+      `SELECT o.id, COALESCE(NULLIF(TRIM(o.client), ''), NULLIF(TRIM(c.denumire), '')) AS name
+         FROM orders o
+         LEFT JOIN clients c ON c.id = o.client_id AND c.company_id = o.company_id
+        WHERE o.company_id = $1 AND o.id = ANY($2::text[])`, [cid, ids])).rows;
+  } catch (_e) { return []; }
+  const byId = new Map(rows.map((r) => [String(r.id), r.name]));
+  const out = [];
+  const seen = new Set();
+  for (const id of ids) {
+    const name = String(byId.get(id) || '').trim().replace(/\s+/g, ' ');
+    const key = name.toLowerCase();
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
 // PDF DOWNLOAD (DB-bol) — csak bejelentkezve, csak a saját cég menetlevele
 // A menetlevél nyomtatható lapja (HTML) — a /api/pdf-download és a cég-archívum
 // (lib/docArchive) közös forrása. user: { company_id, pozicio, email }.
@@ -665,8 +692,13 @@ async function buildWaybillHtml(user, id) {
       achHtml = '<tr class="empty-row"><td colspan="6">Nu a fost inregistrata nicio cheltuiala.</td></tr>';
     }
 
-    // Fuvar ID-k
-    const orderIdsStr = orderIds.length ? escHtml(orderIds.join(', ')) : '—';
+    // Megbízó cégek (a fuvar-azonosítók helyett) — a menetlevél fuvarjainak
+    // ügyfele, a menetlevélen rögzített sorrendben, ismétlés nélkül. A fuvar
+    // `client` szövege az elsődleges, üresen a hozzá kötött ügyfél-törzs neve.
+    // A sofőr nyomtatványán nem jelenik meg (a megbízó neve a sofőrhöz nem megy ki).
+    const clientNames = isSofer ? [] : await waybillClientNames(pool, cid, orderIds);
+    const clientsStr = clientNames.length ? clientNames.map(escHtml).join(', ') : '—';
+    const clientsLbl = clientNames.length > 1 ? 'Clienți:' : 'Client:';
 
     return { status: 200, body: `
   <html>
@@ -806,7 +838,7 @@ async function buildWaybillHtml(user, id) {
           <td><span class="lbl">Număr camion:</span> <b>${escHtml(f.numar_camion || '—')}</b></td>
           <td><span class="lbl">Număr remorcă:</span> <b>${escHtml(f.numar_remorca || '—')}</b></td>
         </tr>
-        <tr><td colspan="2"><span class="lbl">ID-uri cursă:</span> ${orderIdsStr}</td></tr>
+        ${isSofer ? '' : `<tr><td colspan="2"><span class="lbl">${clientsLbl}</span> <b>${clientsStr}</b></td></tr>`}
         <tr>
           <td><span class="lbl">Data plecare:</span> <b>${_whenTxt(depT)}</b></td>
           <td><span class="lbl">Data sosire:</span> <b>${_whenTxt(arrT)}</b></td>
@@ -914,3 +946,4 @@ router.get('/api/pdf-download/:id', async (req, res) => {
 
 module.exports = router;
 module.exports.buildWaybillHtml = buildWaybillHtml;
+module.exports.waybillClientNames = waybillClientNames;

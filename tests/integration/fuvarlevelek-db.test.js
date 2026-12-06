@@ -286,9 +286,51 @@ d('Valódi DB integráció (menetlevelek)', () => {
     ['Útvonal pontok', 'Tankolások', 'Kiadások', 'Megjegyzések', 'Fuvar ID-k', 'Data / ora'].forEach((huLabel) => {
       expect(res.text).not.toContain(huLabel);
     });
-    ['Puncte de traseu', 'Alimentări', 'Achiziții', 'Alte mențiuni', 'ID-uri cursă', 'Data plecare', 'Data sosire', 'zile'].forEach((roLabel) => {
+    ['Puncte de traseu', 'Alimentări', 'Achiziții', 'Alte mențiuni', 'Client:', 'Data plecare', 'Data sosire', 'zile'].forEach((roLabel) => {
       expect(res.text).toContain(roLabel);
     });
+  });
+
+  // A fuvar-azonosítók helyett a megbízó cégek neve áll a menetlevélen:
+  // egyedi nevek a menetlevél fuvar-sorrendjében, a `client` szöveg elsődleges,
+  // üresen az ügyfél-törzs neve; más cég fuvarja nem jelenik meg; a sofőr
+  // nyomtatványán a sor nincs (a megbízó neve a sofőrhöz nem megy ki).
+  test('GET /api/pdf-download/:id: a fuvar-ID-k helyett a megbízó cégek neve', async () => {
+    const cl = (await pool.query(
+      "INSERT INTO clients (company_id, denumire) VALUES ($1, 'Törzs Ügyfél SRL') RETURNING id", [companyId])).rows[0].id;
+    await pool.query(`INSERT INTO orders (id, client, loc_incarcare, loc_descarcare, status, company_id, client_id) VALUES
+      ('CMD-A', 'Alfa Logistic SRL', 'Arad', 'Cluj', 'Finalizat', $1, NULL),
+      ('CMD-B', '  alfa logistic srl ', 'Cluj', 'Arad', 'Finalizat', $1, NULL),
+      ('CMD-C', '', 'Deva', 'Sibiu', 'Finalizat', $1, $2),
+      ('CMD-X', 'Idegen Kft', 'Pécs', 'Győr', 'Finalizat', $3, NULL)`, [companyId, cl, otherId]);
+    const id = await seedWaybill();
+    await pool.query(`UPDATE fuvarlevelek SET order_ids = '["CMD-C","CMD-A","CMD-B","CMD-X","CMD-NINCS"]'::jsonb WHERE id = $1`, [id]);
+
+    setUser(ADMIN);
+    const res = await request(app).get('/api/pdf-download/' + id);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('<span class="lbl">Clienți:</span> <b>Törzs Ügyfél SRL, Alfa Logistic SRL</b>');
+    expect(res.text).not.toContain('Idegen Kft');                 // más cég fuvarja
+    expect(res.text).not.toContain('ID-uri cursă');
+    ['CMD-A', 'CMD-B', 'CMD-C'].forEach((oid) => expect(res.text).not.toContain(oid));
+
+    // egyetlen megbízó → egyes szám
+    await pool.query(`UPDATE fuvarlevelek SET order_ids = '["CMD-A","CMD-B"]'::jsonb WHERE id = $1`, [id]);
+    const one = await request(app).get('/api/pdf-download/' + id);
+    expect(one.text).toContain('<span class="lbl">Client:</span> <b>Alfa Logistic SRL</b>');
+
+    // fuvar nélküli menetlevél → „—"
+    await pool.query(`UPDATE fuvarlevelek SET order_ids = '[]'::jsonb WHERE id = $1`, [id]);
+    const none = await request(app).get('/api/pdf-download/' + id);
+    expect(none.text).toContain('<span class="lbl">Client:</span> <b>—</b>');
+
+    // a sofőr saját nyomtatványán a megbízó nem jelenik meg
+    await pool.query(`UPDATE fuvarlevelek SET order_ids = '["CMD-A"]'::jsonb WHERE id = $1`, [id]);
+    setUser(SOFER);
+    const drv = await request(app).get('/api/pdf-download/' + id);
+    expect(drv.status).toBe(200);
+    expect(drv.text).not.toContain('Alfa Logistic SRL');
+    expect(drv.text).not.toMatch(/class="lbl">Client/);
   });
 
   test('GET /api/pdf-download/:id: ismeretlen id → 404, login nélkül → 401', async () => {
