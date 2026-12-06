@@ -125,46 +125,39 @@ describe('getLastVehicleReadings', () => {
     await orders.getLastVehicleReadings(reqAs({ pozicio: 'Konyvelo', company_id: 1 }), res, ['B123']);
     expect(res.body.result.ok).toBe(false);
   });
-  test('Sofer + Admin + Manager engedélyezett; üres rendszám → ok:true, fuel/km:null', async () => {
-    for (const u of [DRIVER, ADMIN, MANAGER]) {
+  test('Admin/Manager üres rendszámmal → ok:true, fuel/km:null, nincs lekérdezés', async () => {
+    for (const u of [ADMIN, MANAGER]) {
       const res = makeRes();
       await orders.getLastVehicleReadings(reqAs(u), res, ['']);
       expect(res.body.result).toEqual({ ok: true, fuel: null, km: null, level: null });
     }
     expect(pool.query).not.toHaveBeenCalled();
   });
-  test('menetlevél-alapból ad fuel + km értéket + level=fuel backward-compat', async () => {
-    pool.query.mockResolvedValueOnce(rows([{ fuel: 240, km: 456789, last_arr: '2026-07-01T12:00:00Z' }]));
-    pool.query.mockResolvedValueOnce(rows([]));   // gps snapshot: nincs
+  test('sofőr rendszám nélkül → a SAJÁT utolsó menetlevele (e-mail szerint, kisbetűsen)', async () => {
+    pool.query.mockResolvedValueOnce(rows([{ id: 'F1', km_sfarsit: 120000, cant_sfarsit: 300, last_arr: null }]));
+    const res = makeRes();
+    await orders.getLastVehicleReadings(reqAs(Object.assign({}, DRIVER, { email: 'Sofor@CEG.hu' })), res, ['']);
+    expect(res.body.result).toMatchObject({ ok: true, km: 120000, fuel: 300 });
+    expect(pool.query.mock.calls[0][1]).toEqual([1, 'sofor@ceg.hu']);
+    const sql = String(pool.query.mock.calls[0][0]);
+    expect(sql).toMatch(/LOWER\(email_sofer\) = \$2/);
+    expect(sql).toMatch(/ORDER BY \(?COALESCE\(erkezes_dt, indulas_dt\)\)?::date DESC/);
+  });
+  test('jármű: a legmagasabb záró km, utána a Sosire dátuma dönt; km + fuel ugyanabból', async () => {
+    pool.query.mockResolvedValueOnce(rows([{ id: 'F9', km_sfarsit: 456789, cant_sfarsit: 240, last_arr: '2026-07-01T12:00:00Z' }]));
     const res = makeRes();
     await orders.getLastVehicleReadings(reqAs(DRIVER), res, ['B 123']);
-    expect(res.body.result).toEqual({ ok: true, fuel: 240, km: 456789, level: 240 });
-    // A rendszám normalizálva („B 123" → „B123") kerül a query-be
+    expect(res.body.result).toEqual({ ok: true, fuel: 240, km: 456789, level: 240, from: 'F9' });
     expect(pool.query.mock.calls[0][1]).toEqual([1, 'B123']);
+    const sql = String(pool.query.mock.calls[0][0]);
+    expect(sql).toMatch(/ORDER BY km_sfarsit DESC NULLS LAST, COALESCE\(erkezes_dt, indulas_dt\) DESC/);
+    expect(pool.query).toHaveBeenCalledTimes(1);   // a snapshotot meg sem kérdezi
   });
-  test('újabb GPS snapshot felülírja a menetlevél-értékeket', async () => {
-    pool.query.mockResolvedValueOnce(rows([{ fuel: 240, km: 456000, last_arr: '2026-07-01T12:00:00Z' }]));
-    pool.query.mockResolvedValueOnce(rows([{ mileage: 456500, fuel_level: 260, snapped_at: '2026-07-05T23:59:00Z' }]));
+  test('DB-hiba → ok:false', async () => {
+    pool.query.mockRejectedValueOnce(new Error('db down'));
     const res = makeRes();
     await orders.getLastVehicleReadings(reqAs(DRIVER), res, ['B123']);
-    expect(res.body.result.km).toBe(456500);
-    expect(res.body.result.fuel).toBe(260);
-    expect(res.body.result.level).toBe(260);
-  });
-  test('régebbi GPS snapshot NEM írja felül a menetlevél-értékeket', async () => {
-    pool.query.mockResolvedValueOnce(rows([{ fuel: 240, km: 456500, last_arr: '2026-07-05T23:59:00Z' }]));
-    pool.query.mockResolvedValueOnce(rows([{ mileage: 456000, fuel_level: 220, snapped_at: '2026-07-01T00:00:00Z' }]));
-    const res = makeRes();
-    await orders.getLastVehicleReadings(reqAs(DRIVER), res, ['B123']);
-    expect(res.body.result.km).toBe(456500);
-    expect(res.body.result.fuel).toBe(240);
-  });
-  test('a snapshot-lekérdezés hibája nem buktatja a hívást (best-effort)', async () => {
-    pool.query.mockResolvedValueOnce(rows([{ fuel: 240, km: 456000, last_arr: '2026-07-01T00:00:00Z' }]));
-    pool.query.mockRejectedValueOnce(new Error('gps_month_end_snapshots does not exist'));
-    const res = makeRes();
-    await orders.getLastVehicleReadings(reqAs(DRIVER), res, ['B123']);
-    expect(res.body.result).toEqual({ ok: true, fuel: 240, km: 456000, level: 240 });
+    expect(res.body.result.ok).toBe(false);
   });
 });
 

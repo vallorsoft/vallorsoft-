@@ -5718,6 +5718,8 @@
     'col.seq': { hu: 'Sorszám', ro: 'Număr' },
     'col.driver': { hu: 'Sofőr', ro: 'Șofer' },
     'col.submitTime': { hu: 'Beküldés ideje', ro: 'Data trimiterii' },
+    'col.tripEnd': { hu: 'Út (indulás → érkezés) · záró km', ro: 'Cursă (plecare → sosire) · km final' },
+    'cs.wbSubmitted': { hu: 'beküldve: {d}', ro: 'trimisă: {d}' },
 
     // ── Feltöltött iratok szűrők (driver-docs pane) ──
     'df.allDrivers': { hu: 'Összes sofőr', ro: 'Toți șoferii' },

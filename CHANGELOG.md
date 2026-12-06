@@ -14,6 +14,13 @@
 
 ---
 
+## 2026-12-06 — 🛣️ Menetlevél: a „legutolsó" a záró km + Sosire szerint (kezdő km / üzemanyag + lista-sorrend) (PR #702)
+- **Kérés:** a menetleveleket ne a beküldés sorrendjében vegye; a legutolsó mindig az legyen, amelyikben a legtöbb a záró km + a legkésőbbi a záró (Sosire) dátum, és új menetlevélnél mindig ennek a záró km-ét és üzemanyag-szintjét töltse be.
+- **Kezdő km + üzemanyag** (`handlers/orders.js` `getLastVehicleReadings`): a jármű menetlevelei közül a **legmagasabb záró km-ű**, egyezésnél a **legkésőbbi Sosire**, végül a legkésőbb kitöltött; a km és az üzemanyag **ugyanabból** a menetlevélből (ha ott nincs üzemanyag, a legutóbbi kitöltöttből). Rendszám nélkül a sofőr **saját** utolsó menetlevele (Sosire napja, majd záró km). A hó-végi GPS-pillanatkép már csak tartalék (ha a járműnek még nincs menetlevele) — a GPS-km nem azonos a műszerfal km-órájával, ezért eddig rossz kezdő értéket adhatott.
+- **Sofőr-űrlap** (`public/sofer.js`): rendszám-váltáskor az előtöltött (nem kézzel írt) kezdő km / üzemanyag az új jármű értékére frissül; a sofőr által beírt értéket és a piszkozatból visszatöltöttet sosem írja felül; rendszám nélkül is előtölt.
+- **Menetlevél-lista** (FUVARLEVELEK, `getFuvarlevelek`): a Sosire **napja** szerint (helyi idő), azon belül a **legmagasabb záró km** elöl; a dátum-oszlop a beküldés ideje helyett az utat mutatja („indulás → érkezés · záró km", alatta halványan a beküldés ideje).
+- i18n `col.tripEnd` / `cs.wbSubmitted` (RO+HU); cache-bust `?v=20261206wbkm`. **Teszt:** valós DB (beküldési sorrend ≠ út sorrend, azonos nap eltérő km, másik jármű, sofőr rendszám nélkül, más cég azonos rendszáma nem számít) + mock-tesztek frissítve.
+
 ## 2026-12-06 — 🏢 Menetlevél: a fuvar-azonosítók helyett a megbízó cégek neve (PR #701)
 - **Kérés:** a menetlevélre a megbízó cégek nevét írjuk fel a fuvar-ID-k helyett.
 - **Nyomtatott menetlevél** (`/api/pdf-download/:id`, `routes/soferApi.js` `buildWaybillHtml` — ugyanez kerül a csoportos PDF-be és a cég-archívumba is): az „ID-uri cursă: CMD-…" sor helyett **„Client: …"** (több megbízónál „Clienți: …") a menetlevél fuvarjainak megbízóival. A nevek a menetlevélen rögzített fuvar-sorrendben, ismétlés nélkül (kis-/nagybetű és szóköz nem számít); a fuvar `client` szövege az elsődleges, üresen a hozzá kötött ügyfél-törzs (`clients.denumire`) neve; fuvar nélküli menetlevélen „—". Új közös segéd: `waybillClientNames(db, cid, orderIds)` (csak a saját cég fuvarjai).

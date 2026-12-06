@@ -333,6 +333,45 @@ d('Valódi DB integráció (menetlevelek)', () => {
     expect(drv.text).not.toMatch(/class="lbl">Client/);
   });
 
+  // A „legutolsó" menetlevél NEM a beküldés sorrendje: a lista a Sosire napja,
+  // azon belül a legmagasabb záró km szerint rendez; az új menetlevél kezdő km /
+  // üzemanyag a jármű legmagasabb záró km-ű (egyezésnél legkésőbbi) menetleveléből.
+  test('menetlevél-sorrend + kezdő km / üzemanyag: Sosire + záró km, nem a beküldés', async () => {
+    const orders = require('../../handlers/orders');
+    const mk = async (id, arr, km, cant, submitted, plate) => {
+      await seedWaybill({ id, numar_fisa: id, numar_camion: plate || 'CJ 01 ABC' });
+      await pool.query(`UPDATE fuvarlevelek SET erkezes_dt = $2::timestamptz, indulas_dt = $2::timestamptz - INTERVAL '3 days',
+                          km_sfarsit = $3, cant_sfarsit = $4, data_completare = $5 WHERE id = $1`, [id, arr, km, cant, submitted]);
+    };
+    // W1: régebbi út, de UTOLJÁRA beküldve; W3 ugyanazon a napon ért be, mint W2, de kevesebb km-rel
+    await mk('W1', '2026-07-10T15:00:00Z', 100500, 300, '2026-07-25 10:00');
+    await mk('W2', '2026-07-20T08:00:00Z', 101800, 250, '2026-07-21 09:00');
+    await mk('W3', '2026-07-20T18:00:00Z', 101200, 0,   '2026-07-22 09:00');
+    await mk('W4', '2026-07-30T18:00:00Z', 50000, 90,   '2026-07-31 09:00', 'B 99 XYZ');   // másik jármű
+
+    const list = makeRes();
+    await documents.getFuvarlevelek(reqAs(ADMIN), list, []);
+    expect(list.body.result.map((f) => f.id)).toEqual(['W4', 'W2', 'W3', 'W1']);
+    expect(Number(list.body.result[1].km_sfarsit)).toBe(101800);
+
+    const r = makeRes();
+    await orders.getLastVehicleReadings(reqAs(SOFER), r, ['cj01abc']);
+    expect(r.body.result).toMatchObject({ ok: true, km: 101800, fuel: 250, from: 'W2' });
+
+    // sofőr rendszám nélkül: a saját legutolsó (Sosire szerint) menetlevele
+    const d = makeRes();
+    await orders.getLastVehicleReadings(reqAs(SOFER), d, ['']);
+    expect(d.body.result).toMatchObject({ km: 50000, fuel: 90, from: 'W4' });
+
+    // más cég ugyanilyen rendszámú menetlevele nem számít
+    await pool.query("INSERT INTO users (nume,email,pozicio,password_hash,company_id) VALUES ('X','x@masik.hu','Sofer','x',$1)", [otherId]);
+    await seedWaybill({ id: 'WX', numar_fisa: 'WX', email_sofer: 'x@masik.hu', numar_camion: 'CJ01ABC' });
+    await pool.query("UPDATE fuvarlevelek SET km_sfarsit = 999999, cant_sfarsit = 1, company_id = $1 WHERE id = 'WX'", [otherId]);
+    const r2 = makeRes();
+    await orders.getLastVehicleReadings(reqAs(SOFER), r2, ['CJ01ABC']);
+    expect(r2.body.result).toMatchObject({ km: 101800, from: 'W2' });
+  });
+
   test('GET /api/pdf-download/:id: ismeretlen id → 404, login nélkül → 401', async () => {
     setUser(ADMIN);
     const r404 = await request(app).get('/api/pdf-download/NINCS-ILYEN');

@@ -1,16 +1,10 @@
 // ============================================================
 //  getLastVehicleReadings — hó-végi GPS snapshot pre-fill
 //
-//  Az RPC pre-fill logikája: ha van `gps_month_end_snapshots` sor
-//  a járműre ÉS a snapshot `snapped_at` ÚJABB, mint az utolsó
-//  menetlevél érkezése (fallback indulása), akkor a snapshot
-//  mileage + fuel_level felülírja a menetlevél záró értékeit.
-//  Egyébként (nincs snapshot / snapshot régebbi / hiányzó fuel)
-//  a régi logika (utolsó menetlevél cant_sfarsit / km_sfarsit).
-//
-//  A hónap-határon átívelő menetlevél (pl. jún. 28 → júl. 3)
-//  garantáltan nem csorbul: a jún. 30-i snapshot idősebb mint a
-//  júl. 3-i érkezés → a menetlevél záró értéke nyer.
+//  A kezdő km / üzemanyag MINDIG az utolsó menetlevél záró értéke
+//  (2026-12-06 óta). A hó-végi GPS-pillanatkép csak tartalék: akkor
+//  ad értéket, ha a járműnek még nincs menetlevele (vagy abban az
+//  adott mező nincs kitöltve) — a GPS-km nem azonos a műszerfaléval.
 // ============================================================
 jest.mock('../../db', () => require('../helpers/db-mock').pool);
 
@@ -33,91 +27,61 @@ const SOFER = { ...fixtures.sofer, company_id: CID };
 
 beforeEach(() => reset());
 
-describe('getLastVehicleReadings — snapshot pre-fill', () => {
-  test('nincs snapshot → utolsó menetlevél záró értékei', async () => {
+describe('getLastVehicleReadings — hó-végi snapshot csak tartalék', () => {
+  test('van menetlevél → annak záró értékei, a snapshotot meg sem kérdezi', async () => {
     setUser(SOFER);
-    // 1) fuvarlevelek fuel/km/last_arr sub-selectek
-    pool.query
-      .mockResolvedValueOnce(rows([{ fuel: 620, km: 100500, last_arr: '2026-07-03T14:00:00Z' }]))
-      // 2) gps_month_end_snapshots — üres
-      .mockResolvedValueOnce(rows([]));
+    pool.query.mockResolvedValueOnce(rows([{ id: 'FUV-1', km_sfarsit: 100500, cant_sfarsit: 620, last_arr: '2026-06-25T14:00:00Z' }]));
     const res = await call('getLastVehicleReadings', ['B123ABC']);
-    expect(res.body.result.ok).toBe(true);
-    expect(res.body.result.km).toBe(100500);
-    expect(res.body.result.fuel).toBe(620);
-    // level = fuel (visszafelé kompatibilis alias)
-    expect(res.body.result.level).toBe(620);
+    expect(res.body.result).toMatchObject({ ok: true, km: 100500, fuel: 620, level: 620, from: 'FUV-1' });
+    expect(pool.query).toHaveBeenCalledTimes(1);
   });
 
-  test('snapshot ÚJABB mint az utolsó menetlevél → snapshot nyer', async () => {
+  test('újabb snapshot sem írja felül a menetlevél záró értékét', async () => {
     setUser(SOFER);
     pool.query
-      // utolsó menetlevél: jún. 25 (régebbi mint a snapshot)
-      .mockResolvedValueOnce(rows([{ fuel: 500, km: 99800, last_arr: '2026-06-25T10:00:00Z' }]))
-      // snapshot: jún. 30 23:59 (újabb)
-      .mockResolvedValueOnce(rows([{
-        mileage: '100000.0', fuel_level: '580.5',
-        snapped_at: '2026-06-30T21:59:00Z'
-      }]));
+      .mockResolvedValueOnce(rows([{ id: 'FUV-1', km_sfarsit: 99800, cant_sfarsit: 500, last_arr: '2026-06-25T10:00:00Z' }]))
+      .mockResolvedValueOnce(rows([{ mileage: '100000.0', fuel_level: '580.5' }]));
     const res = await call('getLastVehicleReadings', ['B123ABC']);
-    expect(res.body.result.ok).toBe(true);
-    expect(res.body.result.km).toBe(100000);
-    expect(res.body.result.fuel).toBe(580.5);
+    expect(res.body.result.km).toBe(99800);
+    expect(res.body.result.fuel).toBe(500);
   });
 
-  test('snapshot RÉGEBBI mint az utolsó menetlevél (átívelő eset jún 28 → júl 3) → menetlevél nyer', async () => {
+  test('nincs menetlevél → snapshot pre-fill', async () => {
     setUser(SOFER);
     pool.query
-      // utolsó menetlevél érkezése: júl. 3 (átívelő menetlevél, újabb mint a jún. 30 snapshot)
-      .mockResolvedValueOnce(rows([{ fuel: 620, km: 100500, last_arr: '2026-07-03T14:00:00Z' }]))
-      // snapshot: jún. 30 23:59 (RÉGEBBI)
-      .mockResolvedValueOnce(rows([{
-        mileage: '100000.0', fuel_level: '580.0',
-        snapped_at: '2026-06-30T21:59:00Z'
-      }]));
-    const res = await call('getLastVehicleReadings', ['B123ABC']);
-    expect(res.body.result.ok).toBe(true);
-    // A júl. 3-i menetlevél záró értéke marad — a snapshot nem csorbítja
-    expect(res.body.result.km).toBe(100500);
-    expect(res.body.result.fuel).toBe(620);
-  });
-
-  test('snapshot van, de nincs korábbi menetlevél → snapshot pre-fill', async () => {
-    setUser(SOFER);
-    pool.query
-      .mockResolvedValueOnce(rows([{ fuel: null, km: null, last_arr: null }]))
-      .mockResolvedValueOnce(rows([{
-        mileage: '75000.0', fuel_level: '450.0',
-        snapped_at: '2026-06-30T21:59:00Z'
-      }]));
+      .mockResolvedValueOnce(rows([]))                 // utolsó menetlevél: nincs
+      .mockResolvedValueOnce(rows([]))                 // üzemanyag-tartalék: nincs
+      .mockResolvedValueOnce(rows([{ mileage: '75000.0', fuel_level: '450.0' }]));
     const res = await call('getLastVehicleReadings', ['B123ABC']);
     expect(res.body.result.km).toBe(75000);
     expect(res.body.result.fuel).toBe(450);
+    expect(res.body.result.from).toBeNull();
   });
 
-  test('snapshot csak mileage-t tartalmaz (a GPS nem mér fuel-t) → fuel a menetlevélből', async () => {
+  test('a menetlevélben nincs üzemanyag → a legutóbbi kitöltött; ha az sincs, a snapshot', async () => {
     setUser(SOFER);
     pool.query
-      .mockResolvedValueOnce(rows([{ fuel: 500, km: 99800, last_arr: '2026-06-25T10:00:00Z' }]))
-      .mockResolvedValueOnce(rows([{
-        mileage: '100000.0', fuel_level: null,
-        snapped_at: '2026-06-30T21:59:00Z'
-      }]));
-    const res = await call('getLastVehicleReadings', ['B123ABC']);
-    // km a snapshotból (újabb), fuel az utolsó menetlevélből
-    expect(res.body.result.km).toBe(100000);
-    expect(res.body.result.fuel).toBe(500);
+      .mockResolvedValueOnce(rows([{ id: 'FUV-2', km_sfarsit: 99800, cant_sfarsit: null, last_arr: '2026-06-25T10:00:00Z' }]))
+      .mockResolvedValueOnce(rows([{ cant_sfarsit: 410 }]));
+    let res = await call('getLastVehicleReadings', ['B123ABC']);
+    expect(res.body.result).toMatchObject({ km: 99800, fuel: 410 });
+    reset();
+    pool.query
+      .mockResolvedValueOnce(rows([{ id: 'FUV-2', km_sfarsit: 99800, cant_sfarsit: 0, last_arr: null }]))
+      .mockResolvedValueOnce(rows([]))
+      .mockResolvedValueOnce(rows([{ mileage: '100000', fuel_level: '300' }]));
+    res = await call('getLastVehicleReadings', ['B123ABC']);
+    expect(res.body.result).toMatchObject({ km: 99800, fuel: 300 });
   });
 
-  test('snapshot-tábla lekérdezés dob (pl. migráció nélkül) → régi viselkedés', async () => {
+  test('snapshot-tábla lekérdezés dob (pl. migráció nélkül) → nincs tartalék, nem hiba', async () => {
     setUser(SOFER);
     pool.query
-      .mockResolvedValueOnce(rows([{ fuel: 500, km: 99800, last_arr: '2026-06-25T10:00:00Z' }]))
+      .mockResolvedValueOnce(rows([]))
+      .mockResolvedValueOnce(rows([]))
       .mockRejectedValueOnce(new Error('relation "gps_month_end_snapshots" does not exist'));
     const res = await call('getLastVehicleReadings', ['B123ABC']);
-    expect(res.body.result.ok).toBe(true);
-    expect(res.body.result.km).toBe(99800);
-    expect(res.body.result.fuel).toBe(500);
+    expect(res.body.result).toMatchObject({ ok: true, km: null, fuel: null });
   });
 
   test('nem-authentikált / rossz szerep → ok:false', async () => {
@@ -126,25 +90,13 @@ describe('getLastVehicleReadings — snapshot pre-fill', () => {
     expect(res.status).toBe(401);
   });
 
-  test('üres rendszám → semmi lekérdezés, üres válasz', async () => {
-    setUser(SOFER);
-    const res = await call('getLastVehicleReadings', ['']);
-    expect(res.body.result.ok).toBe(true);
-    expect(res.body.result.km).toBeNull();
-    expect(res.body.result.fuel).toBeNull();
-    expect(pool.query).not.toHaveBeenCalled();
-  });
-
   test('snapshot lekérdezés cégre + normalizált rendszámra szűrt', async () => {
     setUser(SOFER);
-    pool.query
-      .mockResolvedValueOnce(rows([{ fuel: null, km: null, last_arr: null }]))
-      .mockResolvedValueOnce(rows([]));
+    pool.query.mockResolvedValueOnce(rows([])).mockResolvedValueOnce(rows([])).mockResolvedValueOnce(rows([]));
     await call('getLastVehicleReadings', ['b 123-abc']);
-    // A 2. hívás a snapshot-tábla — paraméterek: [company_id, normalizált plate]
-    expect(pool.query.mock.calls[1][1][0]).toBe(CID);
-    expect(pool.query.mock.calls[1][1][1]).toBe('B123ABC');
-    const snapSql = String(pool.query.mock.calls[1][0]);
+    expect(pool.query.mock.calls[0][1]).toEqual([CID, 'B123ABC']);
+    expect(pool.query.mock.calls[2][1]).toEqual([CID, 'B123ABC']);
+    const snapSql = String(pool.query.mock.calls[2][0]);
     expect(snapSql).toMatch(/gps_month_end_snapshots/);
     expect(snapSql).toMatch(/ORDER BY year DESC, month DESC/);
   });
