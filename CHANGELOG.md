@@ -14,6 +14,25 @@
 
 ---
 
+## 2026-12-06 — 📊 Statisztika: „Cég helyzete" áttekintés, valódi időszak-összehasonlítás, statisztikai kereső (PR #705)
+- **Kérés:** a statisztika megjelenése, kereshetősége és viszonyítása nem átlátható. Teljes átrendezés és bővítés kell, hogy aki ránéz, azonnal tudja, hol tart a cég.
+- **Feltárt hibák:**
+  - az „Összehasonlítás" választó semmit nem csinált (az Áttekintés az idősor első felét vetette a második feléhez, a választást egyik fül sem használta);
+  - az Emberek/Flotta kereső minden leütés után elvesztette a fókuszt (az újrarajzolás miatt egyszerre csak egy betűt lehetett beírni);
+  - a statisztikán belül nem lehetett keresni, és sehol nem látszott, melyik időszakot mihez viszonyítjuk.
+- **Új `handlers/statsHealth.js`:**
+  - `getStatsHealth`: az aktuális és az összehasonlító időszak (előző időszak / előző év) azonos mutatói. Ezek: bevétel, becsült eredmény/árrés (alvállalkozói díj + útdíj + menetlevél-költség levonva), beszedési arány, átlag fuvar-ár, lezárt fuvar, km, bevétel/km, lemondási arány, flotta-kihasználtság, dolgozó sofőr, fogyasztás, alvállalkozói arány. Mellette pillanatkép (aktív / kiosztatlan / késésben / leadott / kintlévőség + lejárt), 12 havi idősor és 0–100-as egészség-pontszám az összetevőivel (növekedés, jövedelmezőség, beszedés, megbízhatóság, kihasználtság).
+  - `statsSearch`: sofőr / jármű (szóköz-független rendszám) / ügyfél keresése, mellette az időszakos fuvarszám, bevétel és km.
+  - A tiszta segédek (`_computeHealth`/`_periods`) nem-enumerable-ek, ezért RPC-n nem hívhatók.
+- **Áttekintés fül újraírva** (`public/stats-v2/pages/overview.js`): cég-állapot fejléc (pontszám-gyűrű, ítélet, egy mondatos összefoglaló, „miből áll a pontszám"); „Most" pillanatkép kattintható csempékkel; 13 mutató 3 csoportban (Pénz · Működés · Erőforrás) valódi Δ-val, előző értékkel, ⓘ magyarázattal, cél-haladással és mini-görbével (a jó/rossz irány mutatónként); legnagyobb változások; 12 havi trend mutató-váltóval; teendők súlyosság-szűrővel; top 5 ügyfél/útvonal részesedéssel.
+- **Keret** (`shell.js`): kereső a felső sávban, mindig látható időszak + viszonyítás + fül-magyarázat sor; alapból az előző időszakhoz hasonlít; közös `VS_STATS_V2.keepFocus`.
+- i18n `sv2.hl.*`/`sv2.search.*`/`sv2.tabHint.*` (RO+HU), cache-bust `?v=20261206health`.
+- **Teszt:**
+  - 14 unit-teszt: pontszám, időszak-ablak, kapuk, SQL-injekció ellen paraméter;
+  - 2 teszt valódi adatbázison (számok, pillanatkép, cégek közötti szivárgás);
+  - teljes csomag: 183 tesztcsomag / 2850 teszt zöld;
+  - kontraszt-audit: 0 hiba.
+
 ## 2026-12-06 — 🛂 Menetlevél-szerkesztő: a határátlépések állomáspontként, szerkeszthetően (csak Admin/Manager) (PR #704)
 - **Kérés:** a menetlevél-szerkesztőben lehessen szerkeszteni a határátlépéseket, és állomáspontként jelenjenek meg — csak az adminnál és a managernél.
 - **Új `getWaybillCrossings`** (`handlers/documents.js`, Admin/Manager, `company_id`-szűrt): a menetlevél átlépései UGYANABBÓL a forrásból, mint a diurna és a nyomtatvány (`lib/waybillDiurna`) — GPS-automata, sofőr-gomb, irodai és az útvonalból pótolt átlépés —, bukaresti dátummal + órával, plusz a mostani számolt diurna.
