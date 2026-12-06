@@ -127,7 +127,7 @@
       +   '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">'
       +     '<input class="input" placeholder="' + $esc($t('sv2.fl.searchPh')) + '" '
       +       'value="' + $esc(_searchFilter) + '" '
-      +       'oninput="VS_STATS_V2_FLEET._search(this.value)" style="flex:1;min-width:200px;">'
+      +       'data-sv2-keep="fl-search" oninput="VS_STATS_V2_FLEET._search(this.value)" style="flex:1;min-width:200px;">'
       +   '</div>'
       + '</div>';
 
@@ -540,7 +540,7 @@
       // Csak az Áttekintés kártyáit szűri
       if (_subTab !== 'overview') return;
       var box = document.getElementById('sv2Body'); if (!box) return;
-      renderInto(box);
+      VS_STATS_V2.keepFocus(function () { renderInto(box); });
     },
     _openVehicle: function (id) {
       if (window.VS_STATS_V2_DETAIL) VS_STATS_V2_DETAIL.open('vehicle', { id: id });

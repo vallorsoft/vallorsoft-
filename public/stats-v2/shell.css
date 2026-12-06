@@ -692,3 +692,165 @@
 [data-pane="stats-v2"] .sv2-rt-bad { color: #fbbf24; }
 .main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-rt-good { color: #15803d; }
 .main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-rt-bad { color: #b45309; }
+
+/* ══════════════════════════════════════════════════════════
+   Átrendezés (2026-12) — „Cég helyzete" fejléc, pillanatkép,
+   csoportosított mutatók valódi összehasonlítással, kereső
+   ══════════════════════════════════════════════════════════ */
+[data-pane="stats-v2"] {
+  --sv2-good: #4ade80; --sv2-bad: #f87171; --sv2-watch: #fbbf24;
+  --sv2-line: rgba(255,255,255,0.08);
+}
+.main-content[data-theme="light"] [data-pane="stats-v2"] {
+  --sv2-good: #15803d; --sv2-bad: #b91c1c; --sv2-watch: #b45309;
+  --sv2-line: rgba(15,23,42,0.10);
+}
+
+/* Időszak / viszonyítás / fül-magyarázat sor */
+[data-pane="stats-v2"] .sv2-caption {
+  display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+  font-size: 12.5px; color: var(--text-primary); margin: -4px 2px var(--sv2-gap);
+}
+[data-pane="stats-v2"] .sv2-cap-period { font-weight: 700; }
+[data-pane="stats-v2"] .sv2-cap-cmp {
+  padding: 2px 10px; border-radius: 999px; border: 1px solid var(--sv2-line); font-weight: 600;
+}
+[data-pane="stats-v2"] .sv2-cap-hint { color: var(--text-muted); flex: 1 1 260px; }
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-cap-hint { color: #475569; }
+
+/* Statisztikai kereső */
+[data-pane="stats-v2"] .sv2-search { position: relative; flex: 0 1 280px; }
+[data-pane="stats-v2"] .sv2-topbar .sv2-search .input { max-width: none; width: 100%; }
+[data-pane="stats-v2"] .sv2-search-res {
+  display: none; position: absolute; right: 0; top: calc(100% + 6px); z-index: 50;
+  width: min(460px, 92vw); max-height: 420px; overflow: auto; padding: 6px;
+  border-radius: var(--sv2-radius-sm); background: #0f172a; color: #e2e8f0;
+  border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+}
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-search-res { background: #fff; color: #0f172a; border-color: rgba(15,23,42,0.14); }
+[data-pane="stats-v2"] .sv2-search-res.open { display: block; }
+[data-pane="stats-v2"] .sv2-sr-cap { font-size: 11px; padding: 4px 8px; opacity: .85; }
+[data-pane="stats-v2"] .sv2-sr-grp { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; padding: 8px 8px 4px; }
+[data-pane="stats-v2"] .sv2-sr-row { display: flex; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+[data-pane="stats-v2"] .sv2-sr-row:hover { background: rgba(99,102,241,0.18); }
+[data-pane="stats-v2"] .sv2-sr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+[data-pane="stats-v2"] .sv2-sr-main span, [data-pane="stats-v2"] .sv2-sr-num span { font-size: 11px; opacity: .85; }
+[data-pane="stats-v2"] .sv2-sr-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-pane="stats-v2"] .sv2-sr-num { display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; font-weight: 700; white-space: nowrap; }
+[data-pane="stats-v2"] .sv2-sr-empty { padding: 14px; font-size: 13px; text-align: center; }
+
+/* Cég-állapot fejléc */
+[data-pane="stats-v2"] .sv2-health {
+  display: grid; grid-template-columns: 130px 1fr minmax(260px, 340px); gap: 22px; align-items: center;
+  border-left: 5px solid var(--sv2-accent);
+}
+[data-pane="stats-v2"] .sv2-health-good { border-left-color: #16a34a; }
+[data-pane="stats-v2"] .sv2-health-watch { border-left-color: #d97706; }
+[data-pane="stats-v2"] .sv2-health-critical { border-left-color: #dc2626; }
+[data-pane="stats-v2"] .sv2-health-ring { position: relative; width: 120px; height: 120px; }
+[data-pane="stats-v2"] .sv2-health-ring svg { width: 120px; height: 120px; }
+[data-pane="stats-v2"] .sv2-ring-bg { fill: none; stroke: var(--sv2-line); stroke-width: 9; }
+[data-pane="stats-v2"] .sv2-ring-fg { fill: none; stroke-width: 9; stroke-linecap: round; transition: stroke-dasharray .6s; }
+[data-pane="stats-v2"] .sv2-ring-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 800; margin-top: -8px; }
+[data-pane="stats-v2"] .sv2-health-good .sv2-ring-num, [data-pane="stats-v2"] .sv2-health-good .sv2-health-verdict { color: var(--sv2-good) !important; }
+[data-pane="stats-v2"] .sv2-health-watch .sv2-ring-num, [data-pane="stats-v2"] .sv2-health-watch .sv2-health-verdict { color: var(--sv2-watch) !important; }
+[data-pane="stats-v2"] .sv2-health-critical .sv2-ring-num, [data-pane="stats-v2"] .sv2-health-critical .sv2-health-verdict { color: var(--sv2-bad) !important; }
+[data-pane="stats-v2"] .sv2-ring-cap { position: absolute; left: 0; right: 0; bottom: 30px; text-align: center; font-size: 11px; color: var(--text-muted); }
+[data-pane="stats-v2"] .sv2-health-kicker { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted); }
+[data-pane="stats-v2"] .sv2-health-verdict { font-size: 22px; font-weight: 800; margin: 2px 0 6px; }
+[data-pane="stats-v2"] .sv2-health-sum { font-size: 14px; color: var(--text-primary); line-height: 1.55; }
+[data-pane="stats-v2"] .sv2-health-alerts { margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--sv2-watch); }
+[data-pane="stats-v2"] .sv2-health-alerts.sv2-ok-txt { color: var(--sv2-good); }
+[data-pane="stats-v2"] .sv2-health-period { margin-top: 8px; font-size: 12px; color: var(--text-muted); }
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-health-kicker,
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-health-period,
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-ring-cap { color: #475569; }
+[data-pane="stats-v2"] .sv2-hc-head { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--text-muted); margin-bottom: 6px; }
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-hc-head { color: #475569; }
+[data-pane="stats-v2"] .sv2-hc-row { display: grid; grid-template-columns: 92px 1fr 28px; gap: 2px 8px; align-items: center; margin-bottom: 7px; font-size: 12px; cursor: help; }
+[data-pane="stats-v2"] .sv2-hc-lbl { font-weight: 700; color: var(--text-primary); }
+[data-pane="stats-v2"] .sv2-hc-bar { height: 8px; border-radius: 999px; background: var(--sv2-line); overflow: hidden; }
+[data-pane="stats-v2"] .sv2-hc-fill { display: block; height: 100%; border-radius: 999px; }
+[data-pane="stats-v2"] .sv2-tone-good { background: #16a34a; }
+[data-pane="stats-v2"] .sv2-tone-watch { background: #d97706; }
+[data-pane="stats-v2"] .sv2-tone-critical { background: #dc2626; }
+[data-pane="stats-v2"] .sv2-hc-score { font-weight: 800; text-align: right; color: var(--text-primary); }
+[data-pane="stats-v2"] .sv2-hc-val { grid-column: 2 / 4; font-size: 11px; color: var(--text-muted); }
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-hc-val { color: #475569; }
+[data-pane="stats-v2"] .sv2-tone-good-txt { color: var(--sv2-good); font-weight: 700; }
+[data-pane="stats-v2"] .sv2-tone-bad-txt { color: var(--sv2-bad); font-weight: 700; }
+[data-pane="stats-v2"] .sv2-tone-flat-txt { color: var(--text-muted); font-weight: 700; }
+@media (max-width: 1000px) {
+  [data-pane="stats-v2"] .sv2-health { grid-template-columns: 120px 1fr; }
+  [data-pane="stats-v2"] .sv2-health-comps { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  [data-pane="stats-v2"] .sv2-health { grid-template-columns: 1fr; justify-items: start; }
+}
+
+/* „Most" pillanatkép */
+[data-pane="stats-v2"] .sv2-now { margin-bottom: var(--sv2-gap); }
+[data-pane="stats-v2"] .sv2-now-head { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--text-muted); margin: 0 2px 8px; }
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-now-head { color: #475569; }
+[data-pane="stats-v2"] .sv2-now-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+[data-pane="stats-v2"] .sv2-now-chip {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 10px; text-align: left;
+  padding: 12px 14px; border-radius: var(--sv2-radius-sm); cursor: pointer; font: inherit;
+  background: var(--bg-panel-raised, #141c25); color: var(--text-primary); border: 1px solid var(--sv2-line);
+}
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-now-chip { background: #fff; color: #0f172a; }
+[data-pane="stats-v2"] .sv2-now-chip:hover { border-color: var(--sv2-accent); }
+[data-pane="stats-v2"] .sv2-now-ico { grid-row: 1 / 4; font-size: 22px; align-self: center; }
+[data-pane="stats-v2"] .sv2-now-v { font-size: 20px; font-weight: 800; }
+[data-pane="stats-v2"] .sv2-now-l { font-size: 12px; font-weight: 600; }
+[data-pane="stats-v2"] .sv2-now-s { font-size: 11px; font-weight: 700; color: var(--sv2-watch); }
+[data-pane="stats-v2"] .sv2-now-warn { border-color: rgba(217,119,6,0.55); box-shadow: inset 3px 0 0 #d97706; }
+[data-pane="stats-v2"] .sv2-now-danger { border-color: rgba(220,38,38,0.55); box-shadow: inset 3px 0 0 #dc2626; }
+[data-pane="stats-v2"] .sv2-now-danger .sv2-now-v { color: var(--sv2-bad); }
+[data-pane="stats-v2"] .sv2-now-danger .sv2-now-s { color: var(--sv2-bad); }
+
+/* Csoportosított mutatók */
+[data-pane="stats-v2"] .sv2-mgroup-head {
+  font-size: 13px; font-weight: 800; color: var(--text-primary); margin: 4px 2px 8px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap;
+}
+[data-pane="stats-v2"] .sv2-mgroup-head span { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-mgroup-head span { color: #475569; }
+[data-pane="stats-v2"] .sv2-mgroup .sv2-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+[data-pane="stats-v2"] .sv2-mcard { cursor: pointer; padding: 14px 16px; }
+[data-pane="stats-v2"] .sv2-mcard .sv2-kpi-val { font-size: 22px; }
+[data-pane="stats-v2"] .sv2-info { font-size: 11px; opacity: .7; }
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-kpi-lbl,
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-kpi-sub { color: #475569; }
+[data-pane="stats-v2"] .sv2-delta { font-size: 12px; font-weight: 800; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+[data-pane="stats-v2"] .sv2-delta-good { color: var(--sv2-good); background: rgba(22,163,74,0.12); }
+[data-pane="stats-v2"] .sv2-delta-bad { color: var(--sv2-bad); background: rgba(220,38,38,0.12); }
+[data-pane="stats-v2"] .sv2-delta-flat { color: var(--text-primary); background: var(--sv2-line); }
+[data-pane="stats-v2"] .sv2-goalbar { margin-top: 8px; font-size: 11px; color: var(--text-muted); }
+.main-content[data-theme="light"] [data-pane="stats-v2"] .sv2-goalbar { color: #475569; }
+[data-pane="stats-v2"] .sv2-goalbar-top { display: flex; justify-content: space-between; margin-bottom: 3px; }
+[data-pane="stats-v2"] .sv2-goalbar-top b { color: var(--text-primary); }
+[data-pane="stats-v2"] .sv2-goalbar-track { height: 6px; border-radius: 999px; background: var(--sv2-line); overflow: hidden; }
+[data-pane="stats-v2"] .sv2-goalbar-track span { display: block; height: 100%; background: var(--sv2-accent); border-radius: 999px; }
+
+/* Legnagyobb változások */
+[data-pane="stats-v2"] .sv2-movers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+[data-pane="stats-v2"] .sv2-mover {
+  display: grid; grid-template-columns: 24px 1fr auto auto; gap: 10px; align-items: center;
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--sv2-line); cursor: pointer; font-size: 13px; color: var(--text-primary);
+}
+[data-pane="stats-v2"] .sv2-mover:hover { border-color: var(--sv2-accent); }
+[data-pane="stats-v2"] .sv2-mover-good { box-shadow: inset 3px 0 0 #16a34a; }
+[data-pane="stats-v2"] .sv2-mover-bad { box-shadow: inset 3px 0 0 #dc2626; }
+[data-pane="stats-v2"] .sv2-mover-lbl { font-weight: 700; }
+[data-pane="stats-v2"] .sv2-mover-vals { font-size: 12px; white-space: nowrap; }
+@media (max-width: 560px) { [data-pane="stats-v2"] .sv2-mover { grid-template-columns: 24px 1fr auto; } [data-pane="stats-v2"] .sv2-mover-vals { display: none; } }
+
+/* Chip-váltók (trend-mutató, teendő-szűrő) */
+[data-pane="stats-v2"] .sv2-chipset { display: flex; gap: 6px; flex-wrap: wrap; }
+[data-pane="stats-v2"] .sv2-chip {
+  padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+  background: transparent; color: var(--text-primary); border: 1px solid var(--sv2-line);
+}
+[data-pane="stats-v2"] .sv2-chip.active { background: #4f46e5; color: #fff; border-color: #4f46e5; }
+[data-pane="stats-v2"] .sv2-chip-n { opacity: .85; margin-left: 2px; }
+[data-pane="stats-v2"] .sv2-todos-scroll { max-height: 330px; overflow: auto; }
