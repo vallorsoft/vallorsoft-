@@ -158,6 +158,21 @@ describe('computeWaybillDiurna — valós esetek', () => {
   });
 });
 
+describe('geokódolás: csak romániai helyzet', () => {
+  test('egy külföldre geokódolt garázs-név nem okoz hamis ki-/belépést', async () => {
+    const bad = async (a) => (/Garaj/.test(a) ? { lat: 43.30, lng: -1.50, label: a } : geocode(a));   // pl. Spanyolország
+    const puncte = [
+      P('Plecare', 'Garaj-Arcus', '2026-12-01', '06:30'), P('Încărcare', 'Ploiești', '2026-12-01', '10:15'),
+      P('Sosire', 'Garaj-Arcus', '2026-12-03', '18:45'),
+    ];
+    const r = await wd.computeWaybillDiurna(makePool(), {
+      email: 'p@x.ro', dep: '2026-12-01T06:30', arr: '2026-12-03T18:45', companyId: 1, plate: 'X1', puncte,
+    }, { geocode: bad });
+    expect(r.inferred).toHaveLength(0);
+    expect([r.externDays, r.internDays]).toEqual([0, 3]);
+  });
+});
+
 describe('recalcLegacy — a régi hibás diurnák egyszeri javítása', () => {
   function legacyPool(row) {
     const updates = [];
