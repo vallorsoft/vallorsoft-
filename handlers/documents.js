@@ -9,8 +9,8 @@ const pool = require('../db');
 const { genDocId } = require('../lib/ids');
 const { computeFuelTotals } = require('../lib/waybillTotals');
 const { normalizeCategory } = require('../lib/expenseCategories');
-const { calculateDiurna } = require('../lib/diurna');
-const { fetchTripCrossings } = require('../lib/tripCrossings');
+const waybillDiurna = require('../lib/waybillDiurna');
+const roTime = require('../lib/roTime');
 const audit = require('../lib/audit');
 
 const handlers = {};
@@ -940,11 +940,11 @@ handlers.fuvarlevelCreate = async function (req, res, args) {
       let hataratok = [];
       if (!diurnaExt && !diurnaInt && (indulasDt || erkezesDt)) {
         try {
-          const tc = emailSofer
-            ? await fetchTripCrossings(pool, emailSofer, d.indulas_date, d.erkezes_date, { companyId: cid, plate: d.numar_camion || null })
-            : { inWindow: [], forCalc: [] };
-          hataratok = tc.inWindow;
-          const dc = calculateDiurna(d.indulas_date || null, d.erkezes_date || null, tc.forCalc);
+          const dc = await waybillDiurna.computeWaybillDiurna(pool, {
+            email: emailSofer || null, dep: roTime.wallFromDb(d.indulas_date), arr: roTime.wallFromDb(d.erkezes_date),
+            companyId: cid, plate: d.numar_camion || null, puncte,
+          });
+          hataratok = dc.inWindow;
           diurnaExt = dc.externDays || 0;
           diurnaInt = dc.internDays || 0;
         } catch (_) { /* best-effort */ }
@@ -1154,7 +1154,7 @@ handlers.getBorderLogs = async function (req, res, args) {
 // kézzel. Így egy admin által szándékosan felülírt napidíj nem vész el.
 async function _waybillsForRecalc(email, sinceDate) {
   const r = await pool.query(
-    `SELECT id, indulas_dt, erkezes_dt, diurna_externa, diurna_interna, company_id, numar_camion
+    `SELECT id, email_sofer, indulas_dt, erkezes_dt, diurna_externa, diurna_interna, company_id, numar_camion, puncte
        FROM fuvarlevelek
       WHERE LOWER(email_sofer) = LOWER($1)
         AND indulas_dt IS NOT NULL AND erkezes_dt IS NOT NULL
@@ -1164,14 +1164,11 @@ async function _waybillsForRecalc(email, sinceDate) {
     [email, sinceDate]);
   const out = [];
   for (const w of r.rows) {
-    const dep = new Date(w.indulas_dt).toISOString();
-    const arr = new Date(w.erkezes_dt).toISOString();
     try {
-      const opts = { companyId: w.company_id || null, plate: w.numar_camion || null };
-      const tc = await fetchTripCrossings(pool, email, dep, arr, opts);
-      const c = calculateDiurna(dep, arr, tc.forCalc);
+      const inp = waybillDiurna.fromRow(Object.assign({}, w, { email_sofer: email }));
+      const c = await waybillDiurna.computeWaybillDiurna(pool, inp);
       if (Number(w.diurna_externa || 0) === c.externDays && Number(w.diurna_interna || 0) === c.internDays) {
-        out.push({ id: w.id, dep, arr, opts });
+        out.push({ id: w.id, inp });
       }
     } catch (_) {}
   }
@@ -1184,8 +1181,8 @@ async function _applyWaybillRecalc(email, recalc) {
   let updated = 0;
   for (const w of recalc || []) {
     try {
-      const tc = await fetchTripCrossings(pool, email, w.dep, w.arr, w.opts);
-      const c = calculateDiurna(w.dep, w.arr, tc.forCalc);
+      const c = await waybillDiurna.computeWaybillDiurna(pool, w.inp);
+      const tc = c;
       const u = await pool.query(
         `UPDATE fuvarlevelek SET diurna_externa = $2, diurna_interna = $3, hataratok = $4::jsonb
           WHERE id = $1 AND (diurna_externa IS DISTINCT FROM $2 OR diurna_interna IS DISTINCT FROM $3
@@ -1388,9 +1385,16 @@ handlers.previewTripDiurna = async function (req, res, args) {
       if (!indulasDt || !erkezesDt) {
         return res.json({ result: { ok: true, ready: false, crossings: [], days: 0 } });
       }
-      const tc = await fetchTripCrossings(pool, req.session.user.email, indulasDt, erkezesDt,
-        { companyId: req.session.user.company_id, plate: a.camion ? String(a.camion).slice(0, 20) : null });
-      const calc = calculateDiurna(indulasDt, erkezesDt, tc.forCalc);
+      // a sofőr útvonal-pontjai (a hiányzó ki-/belépés pótlásához), legfeljebb 80
+      const puncte = Array.isArray(a.puncte) ? a.puncte.slice(0, 80).filter((p) => p && typeof p === 'object')
+        .map((p) => ({ tip: String(p.tip || '').slice(0, 30), loc: String(p.loc || '').slice(0, 255),
+                       data: String(p.data || '').slice(0, 10), time: String(p.time || '').slice(0, 5),
+                       stopId: p.stopId != null ? String(p.stopId).slice(0, 20) : undefined })) : [];
+      const calc = await waybillDiurna.computeWaybillDiurna(pool, {
+        email: req.session.user.email, dep: roTime.wallFromDb(indulasDt), arr: roTime.wallFromDb(erkezesDt),
+        companyId: req.session.user.company_id, plate: a.camion ? String(a.camion).slice(0, 20) : null, puncte,
+      });
+      const tc = calc;
       const out = {
         ok: true,
         ready: true,

@@ -1948,6 +1948,9 @@ function startBorderAutoScheduler() {
     try {
       const r = await ba.scanRound({ vehicles: 30, budgetMs: 3 * 60 * 1000, allowed });
       if (r.inserted || r.recalc) console.log('[BorderAuto] ' + r.vehicles + ' jármű, ' + r.inserted + ' új átlépés, ' + r.recalc + ' menetlevél-diurna frissítve.');
+      // a régi (UTC-olvasás / útvonal-pótlás nélküli) diurnák egyszeri újraszámolása
+      const lg = await require('../lib/waybillDiurna').recalcLegacy(pool, 40);
+      if (lg.updated) console.log('[Diurna] ' + lg.checked + ' menetlevél átnézve, ' + lg.updated + ' diurna javítva.');
     } catch (e) { console.warn('[BorderAuto] kör hiba', e.message); }
     finally { running = false; }
   }

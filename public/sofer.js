@@ -4184,7 +4184,11 @@ function updateDiurnaPreview() {
   // Ugyanarra az ablakra nem kérdezünk újra (a puncte-konténer minden
   // billentyűleütésre `input` eseményt küld a sync-en át).
   var camion = ((document.getElementById('fCamion') || {}).value || '').trim();
-  var key = dep + '|' + arr + '|' + camion;
+  // az útvonal-pontok is számítanak: ha egy pont más országban van, mint amit
+  // az átlépések mutatnak, a szerver a hiányzó ki-/belépést pótolja belőlük
+  var puncte = [];
+  try { puncte = _collectPuncte().map(function (p) { return { tip: p.tip, loc: p.loc, data: p.data, time: p.time, stopId: p.stopId }; }); } catch (e) {}
+  var key = dep + '|' + arr + '|' + camion + '|' + JSON.stringify(puncte);
   if (key === _diurnaLastKey) return;
   _diurnaLastKey = key;
 
@@ -4192,7 +4196,7 @@ function updateDiurnaPreview() {
   _diurnaTimer = setTimeout(function () {
     fetch('/api/execute', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ functionName: 'previewTripDiurna', arguments: [{ indulasDt: dep, erkezesDt: arr, camion: camion }] })
+      body: JSON.stringify({ functionName: 'previewTripDiurna', arguments: [{ indulasDt: dep, erkezesDt: arr, camion: camion, puncte: puncte }] })
     })
       .then(function (r) { return r.json(); })
       .then(function (d) {
@@ -4250,7 +4254,9 @@ function _renderDiurnaBox(dep, arr, r) {
       + esc(isIn ? t('sofer.crossIn') : t('sofer.crossOut')) + '</span>'
       + '<span class="diurna-when">' + esc(when) + '</span>'
       + (c.source === 'auto' ? '<span class="diurna-loc" title="' + esc(t('bce.autoTip')) + '">🛰️ ' + esc(t('bce.auto')) + '</span>' : '')
-      + (c.locatie ? '<span class="diurna-loc">📍 ' + esc(c.locatie) + '</span>' : '')
+      + (c.source === 'inferred'
+        ? '<span class="diurna-loc" title="' + esc(t('sof.dr.inferredTip')) + '">🧭 ' + esc(t('sof.dr.inferred')) + '</span>'
+        : (c.locatie ? '<span class="diurna-loc">📍 ' + esc(c.locatie) + '</span>' : ''))
       + '</div>';
   }).join('');
 
