@@ -88,7 +88,7 @@
   function searchBox(placeholder) {
     return '<div class="sv2-panel" style="padding:10px 14px;margin-bottom:10px;">'
       + '<input class="input" placeholder="' + $esc(placeholder) + '" value="' + $esc(_searchFilter) + '" '
-      + 'oninput="VS_STATS_V2_PP._search(this.value)" style="width:100%;">'
+      + 'data-sv2-keep="pp-search" oninput="VS_STATS_V2_PP._search(this.value)" style="width:100%;">'
       + '</div>';
   }
 
@@ -483,7 +483,7 @@
     _search: function (v) {
       _searchFilter = v || '';
       var box = document.getElementById('sv2Body'); if (!box) return;
-      renderInto(box);
+      VS_STATS_V2.keepFocus(function () { renderInto(box); });
     },
     _openDriver: function (email) {
       if (window.VS_STATS_V2_DETAIL) VS_STATS_V2_DETAIL.open('driver', { email: email });

@@ -32,7 +32,7 @@
     tab: 'overview',
     range: { preset: '12m', from: null, to: null },
     filters: { vehicle: '', driver: '', client: '' },
-    compare: 'none',   // 'none' | 'prev_period' | 'prev_year'
+    compare: 'prev_period',   // 'none' | 'prev_period' | 'prev_year' — alapból mindig viszonyítunk
     can_finance: false,
     is_admin: false,
     role: null,
@@ -99,10 +99,15 @@
       +     '<option value="prev_year"' + (cmp === 'prev_year' ? ' selected' : '') + '>' + $t('sv2.cmpYear') + '</option>'
       +   '</select>'
       +   '<span class="sv2-spacer"></span>'
+      +   '<div class="sv2-search">'
+      +     '<input class="input" id="sv2Search" autocomplete="off" placeholder="' + $esc($t('sv2.search.ph')) + '" '
+      +       'oninput="VS_STATS_V2._searchInput(this.value)" onfocus="VS_STATS_V2._searchInput(this.value)">'
+      +     '<div class="sv2-search-res" id="sv2SearchRes"></div>'
+      +   '</div>'
       +   buildViewsMenu()
       +   (state.is_admin ? '<button class="btn ghost" onclick="VS_STATS_V2._openGoals()" title="' + $esc($t('sv2.goals.title')) + '">🎯</button>' : '')
       +   (state.is_admin ? '<button class="btn ghost" onclick="VS_STATS_V2._openReports()" title="' + $esc($t('sv2.rep.title')) + '">📧</button>' : '')
-      +   '<button class="btn ghost" onclick="VS_STATS_V2._refresh()">' + $t('sv2.refresh') + '</button>'
+      +   '<button class="btn ghost" onclick="VS_STATS_V2._refresh()" title="' + $esc($t('sv2.refresh')) + '">🔄</button>'
       + '</div>';
   }
 
@@ -147,6 +152,63 @@
     }).join('') + '</div>';
   }
 
+  // Mindig látható: melyik időszakot nézzük és mihez viszonyítunk + mit mutat a fül.
+  function compareDates() {
+    var r = rangeDates();
+    if (!r.from || !r.to || state.compare === 'none') return null;
+    var f = new Date(r.from + 'T00:00:00Z'), to = new Date(r.to + 'T00:00:00Z');
+    var days = Math.round((to - f) / 86400000) + 1;
+    var pf, pt;
+    if (state.compare === 'prev_year') {
+      pf = new Date(f); pf.setUTCFullYear(pf.getUTCFullYear() - 1);
+      pt = new Date(to); pt.setUTCFullYear(pt.getUTCFullYear() - 1);
+    } else {
+      pt = new Date(f); pt.setUTCDate(pt.getUTCDate() - 1);
+      pf = new Date(f); pf.setUTCDate(pf.getUTCDate() - days);
+    }
+    return { from: pf.toISOString().slice(0, 10), to: pt.toISOString().slice(0, 10) };
+  }
+  function dmy(s) { var p = String(s || '').split('-'); return p.length === 3 ? p[2] + '.' + p[1] + '.' + p[0] : (s || ''); }
+  function buildCaption() {
+    var r = rangeDates();
+    var c = compareDates();
+    return '<div class="sv2-caption">'
+      + '<span class="sv2-cap-period">📅 ' + $esc(dmy(r.from) + ' → ' + dmy(r.to)) + '</span>'
+      + (c ? '<span class="sv2-cap-cmp">⚖️ ' + $esc($t('sv2.hl.vs') + ' ' + dmy(c.from) + ' → ' + dmy(c.to)) + '</span>'
+           : '<span class="sv2-cap-cmp">' + $esc($t('sv2.hl.noCompare')) + '</span>')
+      + '<span class="sv2-cap-hint">' + $esc($t('sv2.tabHint.' + state.tab)) + '</span>'
+      + '</div>';
+  }
+
+  // ── Statisztikai kereső (sofőr / jármű / ügyfél + időszakos számok) ──
+  var _searchTimer = null, _searchSeq = 0;
+  function fmtN(n, d) { var v = parseFloat(n); return isFinite(v) ? v.toLocaleString('hu-HU', { maximumFractionDigits: d || 0 }) : '—'; }
+  function renderSearch(r, q) {
+    var box = document.getElementById('sv2SearchRes'); if (!box) return;
+    if (!r) { box.innerHTML = ''; box.classList.remove('open'); return; }
+    function row(ico, title, sub, x, click) {
+      return '<div class="sv2-sr-row" onclick="' + click + '">'
+        + '<span class="sv2-sr-ico">' + ico + '</span>'
+        + '<span class="sv2-sr-main"><b>' + $esc(title) + '</b>' + (sub ? '<span>' + $esc(sub) + '</span>' : '') + '</span>'
+        + '<span class="sv2-sr-num">' + fmtN(x.closed) + ' ' + $esc($t('sv2.hl.ordersShort')) + '<span>'
+        + fmtN(x.revenue) + ' EUR · ' + fmtN(x.km) + ' km</span></span></div>';
+    }
+    var html = '';
+    if ((r.drivers || []).length) html += '<div class="sv2-sr-grp">👤 ' + $t('sv2.search.drivers') + '</div>' + r.drivers.map(function (x) {
+      return row('👤', x.nume || x.email, x.email, x, "VS_STATS_V2._openHit('driver'," + JSON.stringify(String(x.email || '')).replace(/"/g, '&quot;') + ')');
+    }).join('');
+    if ((r.vehicles || []).length) html += '<div class="sv2-sr-grp">🚚 ' + $t('sv2.search.vehicles') + '</div>' + r.vehicles.map(function (x) {
+      return row(x.tip === 'Potkocsi' ? '🚛' : '🚚', x.rendszam, x.marca || '', x, "VS_STATS_V2._openHit('vehicle'," + parseInt(x.id, 10) + ')');
+    }).join('');
+    if ((r.clients || []).length) html += '<div class="sv2-sr-grp">🏢 ' + $t('sv2.search.clients') + '</div>' + r.clients.map(function (x) {
+      return row('🏢', x.denumire, x.cui_cif || '', x, "VS_STATS_V2._openHit('client'," + parseInt(x.id, 10) + ')');
+    }).join('');
+    if (!html) html = '<div class="sv2-sr-empty">' + $esc($t('sv2.search.none', { q: q })) + '</div>';
+    else html = '<div class="sv2-sr-cap">' + $esc($t('sv2.search.cap')) + '</div>' + html;
+    box.innerHTML = html;
+    box.classList.add('open');
+  }
+
   function buildBody() {
     var reg = tabs[state.tab];
     if (!reg || typeof reg.render !== 'function') {
@@ -162,7 +224,7 @@
   function render() {
     var box = document.getElementById('statsV2Box');
     if (!box) return;
-    box.innerHTML = buildTopbar() + buildTabs() + buildBody();
+    box.innerHTML = buildTopbar() + buildTabs() + buildCaption() + buildBody();
     var reg = tabs[state.tab];
     var body = document.getElementById('sv2Body');
     if (reg && body) {
@@ -230,6 +292,40 @@
     },
     state: publicState,
     reload: function () { render(); },
+    // Újrarajzolás úgy, hogy a gépelt keresőmező fókusza + kurzora megmaradjon
+    // (a fülek innerHTML-lel rajzolnak újra — enélkül minden leütés után
+    // elveszett a fókusz, és csak egy karaktert lehetett beírni).
+    keepFocus: function (fn) {
+      var a = document.activeElement;
+      var key = a && a.getAttribute ? a.getAttribute('data-sv2-keep') : null;
+      var s0 = null, s1 = null;
+      if (key) { try { s0 = a.selectionStart; s1 = a.selectionEnd; } catch (e) {} }
+      fn();
+      if (!key) return;
+      var n = document.querySelector('[data-sv2-keep="' + key + '"]');
+      if (!n) return;
+      n.focus();
+      try { if (s0 != null) n.setSelectionRange(s0, s1); } catch (e) {}
+    },
+    _searchInput: function (v) {
+      var q = String(v || '').trim();
+      clearTimeout(_searchTimer);
+      if (q.length < 2) { renderSearch(null); return; }
+      _searchTimer = setTimeout(function () {
+        var seq = ++_searchSeq;
+        var r = rangeDates();
+        gas('statsSearch', { q: q, from: r.from, to: r.to }).then(function (res) {
+          if (seq !== _searchSeq) return; // elavult válasz
+          renderSearch(res && res.ok ? res : { drivers: [], vehicles: [], clients: [] }, q);
+        });
+      }, 250);
+    },
+    _openHit: function (kind, id) {
+      renderSearch(null);
+      if (!window.VS_STATS_V2_DETAIL) return;
+      if (kind === 'driver') VS_STATS_V2_DETAIL.open('driver', { email: id });
+      else VS_STATS_V2_DETAIL.open(kind, { id: id });
+    },
 
     // Belső eseménykezelők (a HTML onclick-ekhez):
     _setPreset: function (p) {
@@ -530,6 +626,14 @@
       + '</div>';
     document.body.appendChild(ov);
   }
+
+  document.addEventListener('click', function (ev) {
+    var sb = document.getElementById('sv2SearchRes');
+    if (!sb || !sb.classList.contains('open')) return;
+    var n = ev.target;
+    while (n && n !== document.body) { if (n.classList && n.classList.contains('sv2-search')) return; n = n.parentNode; }
+    sb.classList.remove('open');
+  });
 
   // ── Kliken kívüli kattintás -> views menü bezár ───────────
   document.addEventListener('click', function (ev) {
