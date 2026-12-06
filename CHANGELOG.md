@@ -14,6 +14,20 @@
 
 ---
 
+## 2026-12-06 — 🔍 Menetlevél kézi ellenőrzése a GPS-ből: minden pontot átnéz és a biztos hibákat javítja (PR #700)
+- **Kérés:** a menetleveleket lehessen kézzel ellenőriztetni — a rendszer nézze át minden pontját, és javítsa.
+- **🔍 Ellenőrzés a GPS-ből** gomb a menetlevél-szerkesztőben (admin + manager, a „+ Pont" mellett). A szerver a háttérben fut (`lib/waybillManualCheck.js`, a kérés azonnal válaszol, a kliens 3 mp-enként figyeli), lépései:
+  1. **GPS** — a menetlevél napjain a hiányos / hiányzó GPS-napokat a CargoTrackből újraletölti (késve feltöltött pontok);
+  2. **Határ** — a határátlépés-felismerést az út napjaira újrafuttatja (a hiányzó átlépés bekerül, a nem kézzel átírt diurna frissül);
+  3. **Állomások** — a menetlevél fuvarjainak állomás-felismerése újra fut (ez az iroda kézi újrasorolása — lezárt fuvarnál is);
+  4. **Idő** — a fel-/lerakási pontok idejét UGYANAZ a 3 fordulós szabály javítja, mint az automatikus ellenőrzés (≥ 85 %, `lib/waybillTimeFix.js` `manualFix`); a kézi idő végleges, a Plecare / Sosire a sofőr adata;
+  5. **Cím** — a biztos GPS-cím (jóváhagyott, vagy biztos és eléri a cég küszöbét) a pontra kerül, akkor is, ha az automatikus rátétel ki van kapcsolva; a kézzel írt címhez nem nyúl;
+  6. **Km-óra** — a pontok GPS km-óra állása újraszámolódik.
+- **Pontonkénti jelentés** a szerkesztőben (`fuvarlevelek.manual_check`): rendben / javítva (honnan → hova, %) / bizonytalan (GPS-idő + megbízhatóság) / nincs GPS / kézi; GPS-cím rátéve / javasolt; a menetlevélről **hiányzó, de az út idején megtörtént** állomások; megtett km (menetlevél vs. GPS km-óra); diurna (menetlevél vs. GPS-határátlépések); a felismert határátlépések. A bizonytalan tételeknél **„Alkalmaz"** (idő → kézi időként, cím → kézi címként; az automatika többé nem írja felül), hiányzó állomás → **„➕ Hozzáadás"** időrendben; a mentés a szokásos 💾 Mentés.
+- **Védelem:** egyszerre egy futás menetlevelenként (atomi foglalás, több gépen is), két futás között ≥ 1 perc, 15 percnél régebbi elakadt futás újraindítható; az időjavítás csak akkor íródik be, ha a menetlevél pontjai közben nem változtak; ha azóta módosult, a javaslatok nem alkalmazhatók („futtasd újra").
+- Mellékjavítás: `planTimeFix` GPS-idő nélküli állomásnál nem számol 1970-es időponttal (`roDateTime(null)`).
+- Új: `handlers/waybillCheck.js` (`waybillManualCheckStart` / `waybillManualCheckStatus`), `db/zzzz-waybill-manual-check.sql`; i18n `wck.*` (RO+HU); cache-bust `?v=20261205wbcheck`. **Teszt:** `tests/unit/waybillManualCheck.test.js` (22) + `tests/integration/waybill-manual-check-db.test.js` (valós DB, 4); élesben (szerver + valós DB + böngésző) végigkattintva, kontraszt mindkét nyelven 0 hiba; **2807 Jest zöld**.
+
 ## 2026-12-05 — 🛰️ GPS-tipp: a felrakó nem ugorható át — sorrend, mint a sofőr gombjánál (PR #699)
 - **Hiba:** a GPS-tipp a 2 lerakóra adott találatot úgy, hogy közben a 2 felrakót átugrotta (a meg nem talált állomás „nem akasztotta meg" a későbbieket) — lerakót pedig felrakás nélkül nem lehet.
 - **Új szabály** (`lib/stopGpsOffers.js` `planOffers`, ugyanaz a sorrend, mint a sofőr állomás-gombjánál — `blocksStop` / `stopEligible`): ha egy későbbi állomás megtörtént (GPS-találat vagy gombnyomás), de egy korábbi — ami nélküle nem lehetne (felrakó, vagy nem a szabad sorrendű lerakó-blokkban) — nincs meg a GPS-ben, az a későbbi ELÉ kerül **kézi időmegadással** („Nincs meg a GPS-ben — mikor értél oda és mikor raktál fel?", `event:'manual'`). Ha semmi későbbi nem történt, a meg nem talált felrakó nem jön elő. Egymás utáni lerakók továbbra is szabad sorrendűek, ha minden felrakó kész.

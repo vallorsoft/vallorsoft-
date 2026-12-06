@@ -3249,11 +3249,11 @@ function feEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g
 // A pont rejtett mezői (stopId/orderId/role/time, GPS-cím jelölők) a data-meta-ban
 // utaznak, és mentéskor változatlanul visszakerülnek (különben a pont elveszítené
 // a fuvar-állomás kötését és a Plecare/Sosire óráját).
-function feRowPunct(p){p=p||{};var meta={};Object.keys(p).forEach(function(k){if(k!=='tip'&&k!=='loc'&&k!=='data'&&k!=='time')meta[k]=p[k];});
+function feRowPunct(p,pi){p=p||{};var meta={};Object.keys(p).forEach(function(k){if(k!=='tip'&&k!=='loc'&&k!=='data'&&k!=='time')meta[k]=p[k];});
   var gpsTag=(p.loc_source==='gps')?'<span class="badge info" title="'+feEsc((typeof t==='function'?t('sa.wbPlanned'):'Planificat')+': '+(p.loc_planned||''))+'" style="grid-column:1/-1;justify-self:start;">📍 '+feEsc(typeof t==='function'?t('sa.wbGpsTag'):'Adresă GPS')+'</span>':'';
   if(p.time_source==='gps'){var _drv=((p.data_driver||'')+' '+(p.time_driver||'')).trim()||'—';
     gpsTag+='<span class="badge warn" title="'+feEsc((typeof t==='function'?t('fed.gpsTimeTip'):'Ora scrisă de șofer')+': '+_drv)+'" style="grid-column:1/-1;justify-self:start;">🛰️ '+feEsc((typeof t==='function'?t('fed.gpsTimeTag'):'Oră corectată din GPS')+' ('+(p.time_conf||'')+'%) · '+(typeof t==='function'?t('fed.gpsTimeDrv'):'șofer')+': '+_drv)+'</span>';}
-  return '<div class="fe-row" data-meta="'+feEsc(JSON.stringify(meta))+'" style="display:grid;grid-template-columns:1fr 2fr 1.1fr 0.9fr auto;gap:6px;align-items:center;">'+gpsTag
+  return '<div class="fe-row"'+(typeof pi==='number'?' data-pi="'+pi+'"':'')+' data-meta="'+feEsc(JSON.stringify(meta))+'" style="display:grid;grid-template-columns:1fr 2fr 1.1fr 0.9fr auto;gap:6px;align-items:center;">'+gpsTag
   +'<input class="input fe-p-tip" data-sg="punct_tip" placeholder="Tip" value="'+feEsc(p.tip)+'">'
   +'<input class="input fe-p-loc" data-sg="punct_loc" placeholder="Localitate" value="'+feEsc(p.loc)+'">'
   +'<input class="input fe-p-data" placeholder="Dată" value="'+feEsc(p.data)+'">'
@@ -3306,7 +3306,7 @@ function feAddPunct(){document.getElementById('fePuncte').insertAdjacentHTML('be
 function feAddAlim(){document.getElementById('feAlim').insertAdjacentHTML('beforeend', feRowAlim());}
 function feAddAch(){document.getElementById('feAch').insertAdjacentHTML('beforeend', feRowAch());}
 
-function closeFuvEdit(){document.getElementById('fuvEditModal').classList.remove('open');if(typeof feSgClose==='function')feSgClose();}
+function closeFuvEdit(){feCheckStop();document.getElementById('fuvEditModal').classList.remove('open');if(typeof feSgClose==='function')feSgClose();}
 
 // Timestamp → <input type="datetime-local"> érték (YYYY-MM-DDTHH:mm, helyi idő).
 function feToLocalDtInput(ts){
@@ -3348,6 +3348,10 @@ function feApplyMode(mode){
   // Törlés csak létező (mentett) menetlevélen — create módban rejtve.
   if(delBtn) delBtn.style.display=(mode==='create')?'none':'';
   if(title) title.textContent=(mode==='create')?t('fed.createTitle'):t('fed.title');
+  // 🔍 GPS-ellenőrzés csak mentett menetlevélen
+  var ckBtn=document.getElementById('feCheckBtn'); if(ckBtn) ckBtn.style.display=(mode==='create')?'none':'';
+  feCheckStop();
+  var ckBox=document.getElementById('feCheckBox'); if(ckBox){ ckBox.style.display='none'; ckBox.innerHTML=''; }
 }
 
 // Sofőr-választó feltöltése a cég belső sofőrjeiből; a megadott e-mailhez tartozó
@@ -3406,6 +3410,201 @@ function feDriverPicked(){
   }
 }
 
+// ===== 🔍 Menetlevél kézi ellenőrzése a GPS-ből (Admin/Manager) =====
+// A szerver a háttérben végigmegy a menetlevél minden pontján (GPS-napok újraletöltése,
+// határátlépés, állomás-felismerés, 3 fordulós időjavítás, biztos GPS-cím, km-óra) —
+// lib/waybillManualCheck.js. Itt a futás figyelése + a pontonkénti jelentés; ami
+// bizonytalan, azt az iroda „Alkalmaz"-zal veszi át (kézi átírásként, mentéskor).
+var _feCk={id:null,timer:null,n:0,rep:null,live:false};
+function feCheckStop(){ if(_feCk.timer){clearTimeout(_feCk.timer);} _feCk.timer=null; _feCk.id=null; }
+function _feCkOpen(id){ var m=document.getElementById('fuvEditModal'); var cur=(document.getElementById('feId')||{}).value; return !!(m&&m.classList.contains('open')&&String(cur)===String(id)); }
+function feManualCheck(){
+  var id=(document.getElementById('feId')||{}).value; if(!id) return;
+  if(!confirm(t('wck.confirm'))) return;
+  var btn=document.getElementById('feCheckBtn'); if(btn) btn.disabled=true;
+  gas('waybillManualCheckStart',[{id:id}]).then(function(r){
+    if(btn) btn.disabled=false;
+    if(!r||!r.ok){ toast((r&&r.err)||t('cs.cannotLoad'),'err'); return; }
+    _feCkProgress('gps'); _feCk.n=0; _feCk.id=id; _feCkPoll(id,true);
+  }).catch(function(){ if(btn) btn.disabled=false; toast('Eroare de server','err'); });
+}
+function feCheckLoad(id){
+  feCheckStop();
+  gas('waybillManualCheckStatus',[{id:id}]).then(function(r){
+    if(!r||!r.ok||!_feCkOpen(id)) return;
+    var st=r.state;
+    if(st&&st.status==='running'){ _feCkProgress(st.step); _feCk.n=0; _feCk.id=id; _feCkPoll(id,false); }
+    else _feCkRender(r);
+  }).catch(function(){});
+}
+function _feCkPoll(id,reload){
+  _feCk.timer=setTimeout(function(){
+    if(_feCk.id!==id||!_feCkOpen(id)) return;
+    gas('waybillManualCheckStatus',[{id:id}]).then(function(r){
+      if(_feCk.id!==id||!_feCkOpen(id)) return;
+      if(!r||!r.ok){ _feCkPoll(id,reload); return; }
+      var st=r.state;
+      if(st&&st.status==='running'&&++_feCk.n<120){ _feCkProgress(st.step); _feCkPoll(id,reload); return; }
+      feCheckStop();
+      if(st&&st.status==='done'){
+        toast(t('wck.done'),'ok');
+        // a javított pontok betöltése a szerkesztőbe (a jelentés utána újra kirajzolódik)
+        if(reload) openFuvEdit(id); else _feCkRender(r);
+      } else _feCkRender(r);
+    }).catch(function(){ if(_feCk.id===id) _feCkPoll(id,reload); });
+  },3000);
+}
+function _feCkProgress(step){
+  var box=document.getElementById('feCheckBox'); if(!box) return;
+  var steps=['gps','border','stops','time','address','odo'];
+  var k=Math.max(0,steps.indexOf(step||'gps'));
+  box.style.display='';
+  box.innerHTML='<div class="glass-soft" style="padding:10px 12px;border-radius:12px;">'
+    +'<div style="font-weight:700;color:var(--text-primary);">⏳ '+feEsc(t('wck.running'))+'</div>'
+    +'<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">'+feEsc((k+1)+'/'+steps.length+' · '+t('wck.step.'+steps[k]))+'</div></div>';
+}
+function _feCkWhen(v){ try{ return v?new Date(v).toLocaleString(t('sof.locale')||'ro-RO',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):''; }catch(_){ return ''; } }
+function _feCkDt(d,tm){ var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(d||'')); return ((m?(m[3]+'.'+m[2]+'.'+m[1]):'')+' '+(tm||'')).trim(); }
+function _feCkRender(r){
+  var box=document.getElementById('feCheckBox'); if(!box) return;
+  var st=r&&r.state;
+  if(!st){ box.style.display='none'; box.innerHTML=''; _feCk.rep=null; return; }
+  box.style.display='';
+  if(st.status==='stale'||st.status==='error'){
+    box.innerHTML='<div class="glass-soft" style="padding:10px 12px;border-radius:12px;"><span class="badge err">'+feEsc(t(st.status==='stale'?'wck.stale':'wck.error'))+'</span></div>';
+    _feCk.rep=null; return;
+  }
+  var rep=st.report||{}; _feCk.rep=rep;
+  _feCk.live=!!(rep.sig&&r.sig_now&&rep.sig===r.sig_now);
+  var sm=rep.summary||{};
+  var chip=function(cls,txt){ return '<span class="badge '+cls+'" style="margin:2px 4px 2px 0;">'+feEsc(txt)+'</span>'; };
+  var h='<div class="glass-soft" style="padding:12px 14px;border-radius:12px;">';
+  h+='<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;">'
+    +'<div style="font-weight:700;color:var(--text-primary);">🔍 '+feEsc(t('wck.title'))+'</div>'
+    +'<div style="font-size:12px;color:var(--text-muted);">'+feEsc(_feCkWhen(st.finished_at))+(st.by?(' · '+feEsc(st.by)):'')+'</div></div>';
+  h+='<div style="margin-top:6px;">'
+    +(sm.ok?chip('ok','✓ '+t('wck.sum.ok',{n:sm.ok})):'')
+    +(sm.fixed?chip('info','🛰️ '+t('wck.sum.fixed',{n:sm.fixed})):'')
+    +(sm.addr_applied?chip('info','📍 '+t('wck.sum.addr',{n:sm.addr_applied})):'')
+    +(sm.todo?chip('warn','⚠️ '+t('wck.sum.todo',{n:sm.todo})):'')
+    +(sm.no_gps?chip('err','⛔ '+t('wck.sum.noGps',{n:sm.no_gps})):'')
+    +(sm.manual?chip('info','✍️ '+t('wck.sum.manual',{n:sm.manual})):'')
+    +'</div>';
+  // GPS / határ / felismerés összefoglaló
+  var g=rep.gps||{}, info=[];
+  if(g.available===false) info.push(t('wck.gpsNone'));
+  else if(g.refetched) info.push(t('wck.gpsRefetched',{n:g.refetched,p:g.added||0}));
+  if(g.missing&&g.missing.length) info.push(t('wck.gpsMissing',{d:g.missing.map(function(d){return _feCkDt(d);}).join(', ')}));
+  if(rep.border&&rep.border.inserted) info.push(t('wck.borderNew',{n:rep.border.inserted}));
+  if(rep.stops_rematched&&rep.stops_rematched.orders) info.push(t('wck.rematched',{n:rep.stops_rematched.orders}));
+  if(info.length) h+='<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">'+info.map(feEsc).join(' · ')+'</div>';
+  if(rep.conflict) h+='<div style="margin-top:6px;"><span class="badge warn">'+feEsc(t('wck.conflict'))+'</span></div>';
+  if(rep.warnings&&rep.warnings.length) h+='<div style="margin-top:6px;"><span class="badge warn">'+feEsc(t('wck.warn',{s:rep.warnings.join(', ')}))+'</span></div>';
+  if(!_feCk.live) h+='<div style="margin-top:6px;"><span class="badge warn">'+feEsc(t('wck.outdated'))+'</span></div>';
+  var abtn=function(fn,arg){ return _feCk.live?'<button class="btn ghost" style="padding:3px 10px;font-size:12px;margin-left:6px;" onclick="'+fn+'('+arg+')">'+feEsc(t('wck.apply'))+'</button>':''; };
+  // pontonként
+  h+='<div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;">';
+  (rep.points||[]).forEach(function(p){
+    var lines=[];
+    var cur=_feCkDt(p.data,p.time)||'—';
+    var gps=p.gps?_feCkDt(p.gps.date,p.gps.time):'';
+    var ts=p.time_state;
+    if(ts==='ok') lines.push(chip('ok','✓')+feEsc(t('wck.t.ok',{t:gps||cur})));
+    else if(ts==='fixed') lines.push(chip('info','🛰️')+feEsc(t('wck.t.fixed',{a:_feCkDt((p.from||'').slice(0,10),(p.from||'').slice(11)),b:cur,c:p.conf||''})));
+    else if(ts==='unsure') lines.push(chip('warn','⚠️')+feEsc(t('wck.t.unsure',{g:gps,c:(p.conf!=null?p.conf+'%':'—'),w:cur}))+(p.gps?abtn('feCheckApplyTime',p.i):''));
+    else if(ts==='no_gps') lines.push(chip('err','⛔')+feEsc(t('wck.t.noGps')));
+    else if(ts==='manual') lines.push(chip('info','✍️')+feEsc(t('wck.t.manual'))+(gps&&gps!==cur?(' <span style="color:var(--text-muted);font-size:12px;">('+feEsc(t('wck.t.gpsIs',{g:gps}))+')</span>'):''));
+    else if(ts==='driver') lines.push(chip('info','👤')+feEsc(t('wck.t.driver')));
+    else if(ts==='missing') lines.push(chip('warn','⚠️')+feEsc(t('wck.t.missing')));
+    else if(ts==='unlinked') lines.push(chip('info','ℹ️')+feEsc(t('wck.t.unlinked')));
+    var as=p.addr_state;
+    if(as==='applied') lines.push(chip('info','📍')+feEsc(t('wck.a.applied')));
+    else if(as==='suggested') lines.push(chip('warn','📍')+feEsc(t('wck.a.suggested',{a:p.addr||''}))+abtn('feCheckApplyAddr',p.i));
+    else if(as==='manual') lines.push(chip('info','✍️')+feEsc(t('wck.a.manual')));
+    h+='<div style="border-top:1px solid var(--border);padding-top:6px;">'
+      +'<div style="font-size:13px;font-weight:700;color:var(--text-primary);">'+(p.i+1)+'. '+feEsc(p.tip||'—')
+      +' <span style="font-weight:400;color:var(--text-muted);">· '+feEsc(String(p.loc||'').slice(0,90))+' · '+feEsc(cur)+'</span></div>'
+      +lines.map(function(x){return '<div style="font-size:12.5px;color:var(--text-primary);margin-top:3px;">'+x+'</div>';}).join('')
+      +'</div>';
+  });
+  h+='</div>';
+  // hiányzó állomások
+  if(rep.missing&&rep.missing.length){
+    h+='<div style="margin-top:10px;font-weight:700;color:var(--text-primary);font-size:13px;">'+feEsc(t('wck.missingTitle'))+'</div>';
+    rep.missing.forEach(function(m,k){
+      h+='<div style="font-size:12.5px;color:var(--text-primary);margin-top:3px;">'+chip('warn','➕')+feEsc((m.tip||'')+' · '+String(m.loc||'').slice(0,90)+(m.firma?(' · '+m.firma):'')+' · '+_feCkDt(m.date,m.time))
+        +(_feCk.live?'<button class="btn ghost" style="padding:3px 10px;font-size:12px;margin-left:6px;" onclick="feCheckAddStop('+k+')">'+feEsc(t('wck.add'))+'</button>':'')+'</div>';
+    });
+  }
+  // km + diurna + határátlépések
+  var km=rep.km;
+  if(km) h+='<div style="margin-top:10px;font-size:12.5px;color:var(--text-primary);">'+chip(km.warn?'warn':'ok',km.warn?'⚠️':'✓')
+    +feEsc(t('wck.km',{w:km.waybill,g:km.gps,d:(km.diff>0?'+':'')+km.diff}))+'</div>';
+  var di=rep.diurna;
+  if(di) h+='<div style="margin-top:6px;font-size:12.5px;color:var(--text-primary);">'+chip(di.differs?'warn':'ok',di.differs?'⚠️':'✓')
+    +feEsc(t('wck.diurna',{se:di.stored.ext,si:di.stored.int,ce:di.calc.ext,ci:di.calc.int}))
+    +(di.differs&&_feCk.live?'<button class="btn ghost" style="padding:3px 10px;font-size:12px;margin-left:6px;" onclick="feCheckApplyDiurna()">'+feEsc(t('wck.apply'))+'</button>':'')+'</div>';
+  if(rep.crossings&&rep.crossings.length){
+    h+='<div style="margin-top:6px;font-size:12.5px;color:var(--text-primary);">🛂 '+rep.crossings.map(function(c){
+      return feEsc((c.dir==='IN'?t('wck.in'):t('wck.out'))+' '+_feCkWhen(c.at)+(c.loc?(' · '+c.loc):''));
+    }).join(' &nbsp;|&nbsp; ')+'</div>';
+  }
+  h+='</div>';
+  box.innerHTML=h;
+}
+function _feCkRow(i){ return document.querySelector('#fePuncte .fe-row[data-pi="'+i+'"]'); }
+function _feCkMeta(row){ try{ return JSON.parse(row.getAttribute('data-meta')||'{}')||{}; }catch(_){ return {}; } }
+function _feCkMark(row){ if(!row) return; row.style.outline='2px solid #c2410c'; row.style.outlineOffset='2px'; row.style.borderRadius='8px'; toast(t('wck.applied'),'ok'); }
+function feCheckApplyTime(i){
+  var rep=_feCk.rep; if(!rep||!_feCk.live) return;
+  var p=(rep.points||[]).filter(function(x){return x.i===i;})[0]; if(!p||!p.gps) return;
+  var row=_feCkRow(i); if(!row){ toast(t('wck.rowGone'),'err'); return; }
+  var m=_feCkMeta(row);
+  var dEl=row.querySelector('.fe-p-data'), tEl=row.querySelector('.fe-p-time');
+  // a sofőr eredeti értéke megmarad; az iroda döntése végleges (az automatika nem írja felül)
+  if(m.time_source!=='gps'&&m.time_driver==null){ m.time_driver=(tEl&&tEl.value)||''; m.data_driver=(dEl&&dEl.value)||''; }
+  m.time_source='manual'; delete m.time_gps;
+  row.setAttribute('data-meta',JSON.stringify(m));
+  if(dEl) dEl.value=p.gps.date; if(tEl) tEl.value=p.gps.time;
+  _feCkMark(row);
+}
+function feCheckApplyAddr(i){
+  var rep=_feCk.rep; if(!rep||!_feCk.live) return;
+  var p=(rep.points||[]).filter(function(x){return x.i===i;})[0]; if(!p||!p.addr) return;
+  var row=_feCkRow(i); if(!row){ toast(t('wck.rowGone'),'err'); return; }
+  var m=_feCkMeta(row); var lEl=row.querySelector('.fe-p-loc');
+  // kézi címként rögzül (az eredeti a loc_planned-ben): később automatika nem írja át
+  if(m.loc_planned==null) m.loc_planned=(lEl&&lEl.value)||'';
+  delete m.loc_source; delete m.loc_gps;
+  row.setAttribute('data-meta',JSON.stringify(m));
+  if(lEl) lEl.value=p.addr;
+  _feCkMark(row);
+}
+function feCheckAddStop(k){
+  var rep=_feCk.rep; if(!rep||!_feCk.live) return;
+  var m=(rep.missing||[])[k]; if(!m) return;
+  var box=document.getElementById('fePuncte'); if(!box) return;
+  var html=feRowPunct({tip:m.tip,loc:m.loc,data:m.date,time:m.time,stopId:m.stop_id,orderId:m.order_id,role:m.role});
+  var key=(m.date||'')+' '+(m.time||'');
+  var rows=[].slice.call(box.querySelectorAll('.fe-row')), before=null;
+  rows.some(function(r){
+    var tip=((r.querySelector('.fe-p-tip')||{}).value||'').toLowerCase();
+    if(/^plecare/.test(tip.normalize('NFD').replace(/[̀-ͯ]/g,''))) return false;
+    var rk=((r.querySelector('.fe-p-data')||{}).value||'').slice(0,10)+' '+((r.querySelector('.fe-p-time')||{}).value||'');
+    if(/^sosire/.test(tip.normalize('NFD').replace(/[̀-ͯ]/g,''))||(rk.trim()&&rk>key)){ before=r; return true; }
+    return false;
+  });
+  if(before) before.insertAdjacentHTML('beforebegin',html); else box.insertAdjacentHTML('beforeend',html);
+  var added=before?before.previousElementSibling:box.lastElementChild;
+  _feCkMark(added);
+}
+function feCheckApplyDiurna(){
+  var rep=_feCk.rep; if(!rep||!rep.diurna||!_feCk.live) return;
+  var ex=document.getElementById('feDiurnaEx'), inn=document.getElementById('feDiurnaIn');
+  if(ex) ex.value=rep.diurna.calc.ext; if(inn) inn.value=rep.diurna.calc.int;
+  _feCkMark(ex&&ex.parentNode);
+}
+
 function openFuvEdit(id){
   gas('getFuvarlevelDetail',[id]).then(function(r){
     if(!r||!r.ok){toast(r&&r.err||t('cs.cannotLoad'),'err');return;}
@@ -3439,6 +3638,7 @@ function openFuvEdit(id){
     document.getElementById('feAlim').innerHTML=alim.length?alim.map(feRowAlim).join(''):'';
     document.getElementById('feAch').innerHTML=ach.length?ach.map(feRowAch).join(''):'';
     document.getElementById('fuvEditModal').classList.add('open');
+    feCheckLoad(f.id);
     // Mező-autocomplete: a korábban beírt értékek felkínálása gépelés közben.
     feSetStaticSg();
     gas('getFuvarlevelFieldSuggestions').then(function(sg){ feSgInit(sg||{}); }).catch(function(){});
