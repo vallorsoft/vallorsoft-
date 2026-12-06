@@ -1230,7 +1230,8 @@ handlers.borderCrossingUpdate = async function (req, res, args) {
 
       let at = row.created_at;
       if (a.at !== undefined && a.at !== null && a.at !== '') {
-        const d = new Date(String(a.at));
+        const _atMs = roTime.toMs(a.at);
+        const d = new Date(_atMs == null ? NaN : _atMs);
         if (isNaN(d.getTime())) return res.json({ result: { ok: false, err: 'Dată invalidă' } });
         if (d.getTime() > Date.now() + 2 * 60 * 1000) return res.json({ result: { ok: false, err: 'Data nu poate fi în viitor' } });
         if (d.getTime() < minT) return res.json({ result: { ok: false, err: `Data nu poate fi mai veche de ${editDays} zile` } });
@@ -1288,7 +1289,9 @@ handlers.borderCrossingCreate = async function (req, res, args) {
 
       const tip = a.tip;
       if (tip !== 'Intrare' && tip !== 'Iesire') return res.json({ result: { ok: false, err: 'Direcție invalidă' } });
-      const d = new Date(String(a.at || ''));
+      // zóna nélküli idő = bukaresti helyi idő (lib/roTime), zónás = valós időpont
+      const _atMs = roTime.toMs(a.at);
+      const d = new Date(_atMs == null ? NaN : _atMs);
       if (!a.at || isNaN(d.getTime())) return res.json({ result: { ok: false, err: 'Dată invalidă' } });
       if (d.getTime() > Date.now() + 2 * 60 * 1000) return res.json({ result: { ok: false, err: 'Data nu poate fi în viitor' } });
       if (d.getTime() < Date.now() - ADMIN_EDIT_DAYS * 86400000) {
@@ -1362,6 +1365,52 @@ handlers.borderCrossingDelete = async function (req, res, args) {
       return res.json({ result: { ok: true, waybills_recalc: updated } });
     } catch (err) {
       console.error('borderCrossingDelete hiba:', err);
+      return res.json({ result: { ok: false, err: 'Eroare de server' } });
+    }
+  };
+
+// ─── Menetlevél-szerkesztő: a menetlevél határátlépései (Admin/Manager) ───
+// A szerkesztő az útvonal-pontok közé fésülve, állomáspontként mutatja őket.
+// UGYANAZ a forrás, mint a diurna és a nyomtatvány (lib/waybillDiurna): a
+// rögzített sorok (GPS-geozóna / sofőr-gomb / iroda) + a menetlevél pontjaiból
+// pótolt (`inferred`) átlépés. Szerkeszteni a meglévő borderCrossing* RPC-kkel lehet.
+handlers.getWaybillCrossings = async function (req, res, args) {
+    try {
+      const me = req.session.user;
+      if (!me) return res.json({ result: { ok: false, err: 'Nu sunteti autentificat' } });
+      if (!['Admin', 'Manager'].includes(me.pozicio)) return res.json({ result: { ok: false, err: 'Acces interzis' } });
+      const id = String(((args && args[0]) || '')).trim();
+      if (!id) return res.json({ result: { ok: false, err: 'ID invalid' } });
+      const cid = me.company_id;
+      const r = await pool.query(
+        `SELECT f.id, f.email_sofer, f.numar_camion, f.indulas_dt, f.erkezes_dt, f.puncte,
+                f.diurna_externa, f.diurna_interna
+           FROM fuvarlevelek f LEFT JOIN users u ON LOWER(u.email) = LOWER(f.email_sofer)
+          WHERE f.id = $1 AND COALESCE(f.company_id, u.company_id) = $2`, [id, cid]);
+      const f = r.rows[0];
+      if (!f) return res.json({ result: { ok: false, err: 'Foaia de parcurs nu a fost găsită' } });
+      if (!f.indulas_dt || !f.erkezes_dt || !f.email_sofer) {
+        return res.json({ result: { ok: true, crossings: [], ready: false } });
+      }
+      const c = await waybillDiurna.computeWaybillDiurna(pool, waybillDiurna.fromRow(f, cid));
+      const crossings = c.inWindow.map((x) => {
+        const ms = roTime.toMs(x.datetime);
+        const p = ms == null ? null : roTime.roParts(ms);
+        return {
+          id: x.id != null ? x.id : null,
+          direction: x.direction === 'IN' ? 'IN' : 'OUT',
+          date: p ? p.date : '', time: p ? p.time : '',
+          locatie: x.locatie || '',
+          source: x.source || null,       // auto | gps | office | inferred
+        };
+      });
+      return res.json({ result: {
+        ok: true, ready: true, crossings, mode: c.mode,
+        externDays: c.externDays, internDays: c.internDays,
+        stored: { ext: Number(f.diurna_externa || 0), int: Number(f.diurna_interna || 0) },
+      } });
+    } catch (err) {
+      console.error('getWaybillCrossings hiba:', err);
       return res.json({ result: { ok: false, err: 'Eroare de server' } });
     }
   };

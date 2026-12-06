@@ -570,4 +570,48 @@ d('Valódi DB integráció (menetlevelek)', () => {
     expect(pJul).toBeTruthy();
     expect(Number(pJul.suma)).toBe(60);
   });
+
+  // 🛂 Menetlevél-szerkesztő: a határátlépések állomáspontként (getWaybillCrossings)
+  // + a felvétel / módosítás zóna nélküli ideje bukaresti helyi idő.
+  test('getWaybillCrossings: rögzített + útvonalból pótolt átlépés; módosítás helyi idővel', async () => {
+    const id = await seedWaybill({ id: 'FUV-BC1', puncte: JSON.stringify([
+      { tip: 'Plecare', loc: 'Arcus, Romania', data: '2026-11-30', time: '08:50' },
+      { tip: 'Descărcare', loc: 'Ostrowiec, Polska', data: '2026-12-02', time: '16:57' },
+      { tip: 'Descărcare', loc: 'Brașov, jud. Brașov', data: '2026-12-04', time: '12:50' },
+      { tip: 'Sosire', loc: 'Arcus, Romania', data: '2026-12-04', time: '17:52' },
+    ]) });
+    await pool.query("UPDATE fuvarlevelek SET company_id=$2, indulas_dt='2026-11-30 08:50', erkezes_dt='2026-12-04 17:52' WHERE id=$1", [id, companyId]);
+    const ins = await pool.query(
+      "INSERT INTO border_crossings (email_sofer, nume_sofer, tip, tara, locatie, created_at) VALUES ($1,$2,'Iesire','RO','Bors II','2026-11-30T13:48:00Z') RETURNING id",
+      [SOFER.email, SOFER.nume]);
+
+    const res = makeRes();
+    await documents.getWaybillCrossings(reqAs(ADMIN), res, [id]);
+    const r = res.body.result;
+    expect(r.ok).toBe(true);
+    expect(r.crossings.map((c) => [c.direction, c.source])).toEqual([['OUT', 'gps'], ['IN', 'inferred']]);
+    expect(r.crossings[0]).toMatchObject({ id: ins.rows[0].id, date: '2026-11-30', time: '15:48' });
+    expect([r.externDays, r.internDays]).toEqual([3, 2]);
+
+    // sofőr nem kérheti le; idegen cég sem
+    const r2 = makeRes(); await documents.getWaybillCrossings(reqAs(SOFER), r2, [id]);
+    expect(r2.body.result.ok).toBe(false);
+    const r3 = makeRes(); await documents.getWaybillCrossings(reqAs(Object.assign({}, ADMIN, { company_id: otherId })), r3, [id]);
+    expect(r3.body.result.ok).toBe(false);
+
+    // módosítás a szerkesztőből: zóna nélküli idő = bukaresti helyi idő
+    const u = makeRes();
+    await documents.borderCrossingUpdate(reqAs(ADMIN), u, [{ id: ins.rows[0].id, tip: 'Iesire', at: '2026-11-30T16:10', locatie: 'Bors II' }]);
+    expect(u.body.result.ok).toBe(true);
+    const row = (await pool.query("SELECT to_char(created_at, 'YYYY-MM-DD HH24:MI') AS t FROM border_crossings WHERE id=$1", [ins.rows[0].id])).rows[0];
+    expect(row.t).toBe('2026-11-30 14:10');   // 16:10 bukaresti = 14:10 UTC (télen)
+
+    // a pótolt belépés rögzítése: új irodai sor → már nem „inferred"
+    const c = makeRes();
+    await documents.borderCrossingCreate(reqAs(ADMIN), c, [{ email: SOFER.email, tip: 'Intrare', at: '2026-12-04T06:30', locatie: 'Nadlac II' }]);
+    expect(c.body.result.ok).toBe(true);
+    const res4 = makeRes();
+    await documents.getWaybillCrossings(reqAs(ADMIN), res4, [id]);
+    expect(res4.body.result.crossings.map((x) => [x.direction, x.source, x.time])).toEqual([['OUT', 'gps', '16:10'], ['IN', 'office', '06:30']]);
+  });
 });

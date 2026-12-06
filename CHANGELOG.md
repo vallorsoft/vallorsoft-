@@ -14,6 +14,14 @@
 
 ---
 
+## 2026-12-06 — 🛂 Menetlevél-szerkesztő: a határátlépések állomáspontként, szerkeszthetően (csak Admin/Manager) (PR #704)
+- **Kérés:** a menetlevél-szerkesztőben lehessen szerkeszteni a határátlépéseket, és állomáspontként jelenjenek meg — csak az adminnál és a managernél.
+- **Új `getWaybillCrossings`** (`handlers/documents.js`, Admin/Manager, `company_id`-szűrt): a menetlevél átlépései UGYANABBÓL a forrásból, mint a diurna és a nyomtatvány (`lib/waybillDiurna`) — GPS-automata, sofőr-gomb, irodai és az útvonalból pótolt átlépés —, bukaresti dátummal + órával, plusz a mostani számolt diurna.
+- **Szerkesztő** (`public/console-shared.js`, `admin.html` + `manager.html`): az átlépés az útvonal-pontok közé, időrendben szúrt, borostyán keretes sor (irány / átkelő / dátum / óra), forrás-jelvénnyel (🛰️ GPS · 👤 sofőr-gomb · 🏢 iroda · 🧭 pótolt). Új „🛂 + Határátlépés" gomb. Mentéskor csak a ténylegesen módosított / új / törölt sorok mennek a meglévő `borderCrossingUpdate` / `Create` / `Delete` RPC-kre; a pótolt sor módosítva valódi irodai átlépés lesz, érintetlenül nem íródik. A sofőr-gombos sor csak módosítható, a GPS-automata törlése elvetés (nem jön vissza). Ha a diurnát senki nem írta át kézzel, a mentés az új átlépésekből számolt diurnát írja.
+- Az átlépés NEM kerül a `puncte`-ba (a szabály marad: a nyomtatvány élőben fésüli be).
+- **Javítás menet közben:** a `borderCrossingCreate` / `Update` a zóna nélküli időt eddig a szerver zónájában (UTC) olvasta → mostantól `roTime.toMs` (bukaresti helyi idő; zónás érték változatlanul). A sofőr-gombos átlépések azonosítója mostantól a `fetchTripCrossings` soraiban is szerepel.
+- i18n `fed.addBorder` / `fed.bc*` (RO+HU); cache-bust `?v=20261206bcedit`. **Teszt:** valós DB (rögzített + pótolt átlépés, szerep- és cég-védelem, helyi idős módosítás, rögzítés után eltűnik a pótolt) + Chromium DOM-ellenőrzés.
+
 ## 2026-12-06 — 🧭 Diurna: helyi idő szerint + a hiányzó határátlépés pótlása a menetlevél útvonalából (PR #703)
 - **Bejelentés (2 valós menetlevél):** (A) MT-2026-0041 (Peto) — 4 nap csak Romániában, a menetlevélen mégis 3 nap diurna; (B) MT-2026-0040 (Gondos) — kilépés 30.11, lerakás/felrakás Lengyelországban, utána romániai lerakás, de belépés nincs rögzítve → 4 EXTERN + 1 INTERN számolódott.
 - **A hiba gyökere (A):** a sofőr által beírt indulás / érkezés zóna nélküli helyi idő (`2026-12-01T10:40`), a szerver viszont `new Date()`-tel a SAJÁT zónájában (Fly = UTC) olvasta, majd a bukaresti eltolást is hozzáadta → 10:40 → 12:40, így az indulás napja kiesett (12:00-szabály). Ugyanez minden úton (mentés, előnézet, irodai felvitel, újraszámolások), és az átlépés-lekérdezés ablaka is a szerver éjfele szerint vágott (a helyi 00:00–02:00 átlépései kimaradtak).
