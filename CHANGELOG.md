@@ -14,7 +14,7 @@
 
 ---
 
-## 2026-12-06 — 📑 Menetlevél-iratok: a kézzel a fuvarhoz csatolt irat nem esik ki „más referencia” miatt (PR #PRNUM)
+## 2026-12-06 — 📑 Menetlevél-iratok: a kézzel a fuvarhoz csatolt irat nem esik ki „más referencia” miatt (PR #706)
 - **Bejelentés:** a felhasználó egy aláírt fuvar-megbízást (COMANDA TRANSPORT) kifejezetten a fuvarhoz töltött fel, a rendszer mégis „❌ Nem ehhez a menetlevélhez tartozik — egyik fuvarral sem egyezik · más referencia NR822823” jelzéssel elutasította.
 - **Gyökér:** a menetlevél irat-ellenőrzése ügyfelenként megtanulja, melyik felirat után áll a referencia. Ennél az ügyfélnél a tanult felirat utáni érték („NR8228/23”) nem egyezett betű szerint a fuvar referenciájával → „más referencia” → a pontszám a párosítási küszöb alá esett, és a fuvarhoz kötött iratot a tartalék-út is eldobta. A felhasználó kézi kötése így semmit nem ért.
 - **Javítás (`lib/waybillDocCheck.js`):**
