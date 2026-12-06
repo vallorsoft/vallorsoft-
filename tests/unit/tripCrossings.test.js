@@ -43,13 +43,13 @@ describe('fetchTripCrossings — az ablak és a seed', () => {
     const r = await fetchTripCrossings(pool, 'sofer@x.ro', '2026-03-02T12:00', '2026-03-05T12:00');
 
     expect(r.inWindow).toHaveLength(1);
-    // az ablak alsó határa az indulás napjának 00:00-ja, nem a 12:00
+    // az ablak alsó határa az indulás napjának BUKARESTI 00:00-ja (márciusban
+    // UTC+2 → 22:00Z előző nap), nem a 12:00 és nem a szerver zónájának éjfele
     const from = pool.calls[0].params[1];
-    expect(from.getHours()).toBe(0);
-    expect(from.getMinutes()).toBe(0);
-    // a felső határ az érkezés napjának vége
+    expect(from.toISOString()).toBe('2026-03-01T22:00:00.000Z');
+    // a felső határ az érkezés napjának bukaresti vége
     const to = pool.calls[0].params[2];
-    expect(to.getHours()).toBe(23);
+    expect(to.toISOString()).toBe('2026-03-05T21:59:59.999Z');
   });
 
   test('irány-fordítás: Iesire→OUT, Intrare→IN', async () => {

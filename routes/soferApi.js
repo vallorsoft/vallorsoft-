@@ -10,7 +10,9 @@ const { requireLogin, requireRole } = require('../middleware/auth');
 const { calculateDiurna } = require('../lib/diurna');
 const { computeFuelTotals } = require('../lib/waybillTotals');
 const { normalizeCategory } = require('../lib/expenseCategories');
-const { fetchTripCrossings, PLATE_SQL } = require('../lib/tripCrossings');
+const { PLATE_SQL } = require('../lib/tripCrossings');
+const { computeWaybillDiurna } = require('../lib/waybillDiurna');
+const roTime = require('../lib/roTime');
 const { tripEndpoint, dateRo } = require('../lib/waybillRows');
 const { buildWaybillRoute, odoSnapshot } = require('../lib/waybillRouteData');
 const { genDocId } = require('../lib/ids');
@@ -184,14 +186,19 @@ router.post('/api/fuvarlevel-save', async (req, res) => {
     // (régi, gyorsítótárazott sofer.js még küldhetné).
     // Hiba esetén 0/0, a menetlevél mentése akkor is fusson.
     let diurnaCalc = { externDays: 0, internDays: 0, crossingLog: [] };
-    const indulasDt = d.indulasDt || null;
-    const erkezesDt = d.erkezesDt || null;
+    // A zóna nélküli 'YYYY-MM-DDTHH:MM' a sofőr helyi (bukaresti) ideje.
+    const indulasDt = roTime.wallFromDb(d.indulasDt);
+    const erkezesDt = roTime.wallFromDb(d.erkezesDt);
     let hataratok = [];
     try {
-      const tc = await fetchTripCrossings(pool, req.session.user.email, indulasDt, erkezesDt,
-        { companyId: cid, plate: d.numarCamion || null });
+      // KÖZÖS számítás (lib/waybillDiurna): átlépések + a menetlevél útvonalából
+      // pótolt hiányzó ki-/belépés + 12:00-szabály.
+      const tc = await computeWaybillDiurna(pool, {
+        email: req.session.user.email, dep: indulasDt, arr: erkezesDt,
+        companyId: cid, plate: d.numarCamion || null, puncte: Array.isArray(d.puncte) ? d.puncte : [],
+      });
       hataratok = tc.inWindow;                     // ez kerül a menetlevélbe (napló)
-      diurnaCalc = calculateDiurna(indulasDt, erkezesDt, tc.forCalc);
+      diurnaCalc = tc;
       // A GPS-ből felismert (automata) átlépések a menetlevél sofőrjéhez
       // kerülnek a naplóban (a felismerő a jármű kiosztott sofőrjét tippelte).
       const autoIds = tc.inWindow.filter((x) => x.source === 'auto' && x.id).map((x) => x.id);
@@ -244,8 +251,9 @@ router.post('/api/fuvarlevel-save', async (req, res) => {
         JSON.stringify(achizitiiConv),
         JSON.stringify(puncte),
         JSON.stringify(orderIds),
-        indulasDt ? new Date(indulasDt) : null,
-        erkezesDt ? new Date(erkezesDt) : null,
+        // a beírt helyi idő számjegyei, a szerver zónájától függetlenül
+        indulasDt ? new Date(indulasDt + ':00Z') : null,
+        erkezesDt ? new Date(erkezesDt + ':00Z') : null,
         JSON.stringify(hataratok),
         cid   // company_id horgony — túléli a sofőr törlését
       ]
@@ -610,6 +618,11 @@ async function buildWaybillHtml(user, id) {
         + (out ? 'Ieșire RO' : 'Intrare RO') + '</span>';
     };
     const _borderLoc = (x) => {
+      // a menetlevél útvonalából pótolt (GPS / gomb nem rögzítette) átlépés
+      if (x.source === 'inferred') {
+        return '🛂 <b>Trecere neînregistrată</b> — ' + (x.direction === 'IN' ? 'Intrare în România' : 'Ieșire din România')
+          + ' <span style="color:#64748b;font-size:11px;">(dedusă din traseu, oră aproximativă)</span>';
+      }
       const place = x.name ? ('PTF ' + escHtml(x.name)) : (x.coords ? ('GPS ' + escHtml(x.coords)) : 'Punct de trecere necunoscut');
       const ctry = x.countryRo ? escHtml(x.countryRo) : null;
       const dirTxt = x.direction === 'IN'

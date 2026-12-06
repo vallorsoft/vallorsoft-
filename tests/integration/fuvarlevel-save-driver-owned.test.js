@@ -31,8 +31,8 @@ function _bodyWithPuncte(orderId) {
   return {
     id: 'MT-2026-0001', fileName: 'wb.pdf',
     puncte: [
-      { orderId, role: 'loading',   data: '2026-08-01', tip: 'Incarcare', loc: 'Arad' },
-      { orderId, role: 'unloading', data: '2026-08-03', tip: 'Descarcare', loc: 'Budapest' },
+      { orderId, role: 'loading',   data: '2026-08-01', tip: 'Incarcare', loc: 'Arad, Romania' },
+      { orderId, role: 'unloading', data: '2026-08-03', tip: 'Descarcare', loc: 'Budapest, Hungary' },
     ],
     orderIds: [orderId],
     // A többi mező opcionális; INSERT-hez elég ennyi (a mock elfogadja).
@@ -47,6 +47,8 @@ function _bodyWithPuncte(orderId) {
 //  2) SELECT FROM border_crossings (fetchTripCrossings — window)
 //  3) SELECT FROM border_crossings (fetchTripCrossings — seed)
 //  3b) SELECT rendszam FROM vehicles (nincs rendszám → kiosztott vontató; üres → kézi mód)
+//      (a pontok országa a címből jön — „…, Romania” / „…, Hungary” —, így a diurna
+//      útvonal-pótlása nem geokódol, nem fogyaszt mock-választ)
 //  4) INSERT INTO fuvarlevelek
 //  5) Puncte-loop (per orderId × 2 pont: pickup+delivery):
 //     - SELECT status,email_sofer FROM orders (csak első puncte-nál, cache)
