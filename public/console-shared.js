@@ -3314,6 +3314,97 @@ function feRowAch(c){c=c||{};var dt=_feNormItemDate(c.data);return '<div class="
   +'<button class="btn ghost" style="padding:4px 9px;" onclick="this.parentNode.remove()">✕</button></div>';}
 
 function feAddPunct(){document.getElementById('fePuncte').insertAdjacentHTML('beforeend', feRowPunct());}
+// ===== 🛂 Határátlépések a menetlevél-szerkesztőben (csak Admin/Manager) =====
+// A határátlépés NEM a puncte része (a szerver élőben fésüli a nyomtatványra) —
+// itt állomáspontként, időrendben az útvonal-pontok közé szúrva jelenik meg, és a
+// meglévő borderCrossingCreate / Update / Delete RPC-kkel menthető. A forrás
+// ugyanaz, mint a diurnáé (getWaybillCrossings → lib/waybillDiurna).
+var _feBc = { orig: {}, removed: [], loaded: null };
+function _feBcT(k, fb){ return (typeof t==='function') ? t(k) : fb; }
+function _feBcSrcBadge(src){
+  var map = { auto:['🛰️','fed.bcSrcAuto','GPS automat'], gps:['👤','fed.bcSrcDriver','Buton șofer'],
+              office:['🏢','fed.bcSrcOffice','Adăugat de birou'], inferred:['🧭','fed.bcSrcInferred','Dedusă din traseu — modificați pentru a o înregistra'] };
+  var m = map[src]; if(!m) return '';
+  return '<span class="badge '+(src==='inferred'?'warn':'info')+'" style="grid-column:1/-1;justify-self:start;">'+m[0]+' '+feEsc(_feBcT(m[1],m[2]))+'</span>';
+}
+function feRowBorder(c){
+  c = c || {}; var src = c.source || 'new';
+  // törölhető: új, irodai, GPS-automata (elvetés); a sofőr gombja csak módosítható,
+  // a pótolt (inferred) pedig magától eltűnik, ha valódi átlépés kerül mellé
+  var canDel = src==='new' || src==='office' || src==='auto';
+  var orig = { direction:c.direction||'OUT', date:c.date||'', time:c.time||'', locatie:c.locatie||'' };
+  return '<div class="fe-row fe-border" data-bc-id="'+feEsc(c.id||'')+'" data-bc-src="'+feEsc(src)+'" data-bc-orig="'+feEsc(JSON.stringify(orig))+'"'
+    +' style="display:grid;grid-template-columns:1fr 2fr 1.1fr 0.9fr auto;gap:6px;align-items:center;padding:6px;border-radius:10px;border:1.5px dashed #d97706;background:rgba(245,158,11,0.08);">'
+    + _feBcSrcBadge(src)
+    +'<select class="input fe-b-dir" title="'+feEsc(_feBcT('fed.bcDir','Direcție'))+'">'
+    +  '<option value="OUT"'+(orig.direction==='OUT'?' selected':'')+'>🛂 '+feEsc(_feBcT('fed.bcOut','Ieșire RO'))+'</option>'
+    +  '<option value="IN"'+(orig.direction==='IN'?' selected':'')+'>🛂 '+feEsc(_feBcT('fed.bcIn','Intrare RO'))+'</option></select>'
+    +'<input class="input fe-b-loc" placeholder="'+feEsc(_feBcT('fed.bcPlace','Punct de trecere'))+'" value="'+feEsc(orig.locatie)+'">'
+    +'<input class="input fe-b-date" type="date" value="'+feEsc(orig.date)+'">'
+    +'<input class="input fe-b-time" type="time" value="'+feEsc(orig.time)+'">'
+    +(canDel ? '<button class="btn ghost" style="padding:4px 9px;" title="'+feEsc(_feBcT('fed.bcRemove','Șterge trecerea'))+'" onclick="feBorderRemove(this)">✕</button>' : '<span></span>')
+    +'</div>';
+}
+// A puncte-sor időkulcsa (YYYY-MM-DD HH:MM) — óra nélkül Plecare a nap eleje, Sosire a vége.
+function _fePunctKey(r){
+  var d=((r.querySelector('.fe-p-data')||{}).value||'').slice(0,10); if(!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  var tm=((r.querySelector('.fe-p-time')||{}).value||'').slice(0,5);
+  if(!/^\d{2}:\d{2}$/.test(tm)){ var tip=String(((r.querySelector('.fe-p-tip')||{}).value)||'').toLowerCase(); tm=/^plec/.test(tip)?'00:00':(/^sos/.test(tip)?'23:59':'12:00'); }
+  return d+' '+tm;
+}
+function _feInsertBorderRow(html, key){
+  var box=document.getElementById('fePuncte'); if(!box) return;
+  var rows=[].slice.call(box.querySelectorAll('.fe-row'));
+  for(var i=0;i<rows.length;i++){
+    var r=rows[i], k=r.classList.contains('fe-border')
+      ? (((r.querySelector('.fe-b-date')||{}).value||'')+' '+((r.querySelector('.fe-b-time')||{}).value||''))
+      : _fePunctKey(r);
+    if(k && key && k > key){ r.insertAdjacentHTML('beforebegin', html); return; }
+  }
+  box.insertAdjacentHTML('beforeend', html);
+}
+function feLoadCrossings(id){
+  _feBc = { orig:{}, removed:[], loaded:null };
+  if(!id) return;
+  gas('getWaybillCrossings',[id]).then(function(r){
+    if(!r||!r.ok||(document.getElementById('feId')||{}).value!==id) return;
+    _feBc.loaded = { ext:r.externDays, int:r.internDays, stored:r.stored||null };
+    (r.crossings||[]).forEach(function(c){ _feInsertBorderRow(feRowBorder(c), (c.date||'')+' '+(c.time||'')); });
+  }).catch(function(){});
+}
+function feAddBorder(){
+  var box=document.getElementById('fePuncte'); if(!box) return;
+  box.insertAdjacentHTML('beforeend', feRowBorder({}));
+}
+function feBorderRemove(btn){
+  var row=btn&&btn.closest('.fe-border'); if(!row) return;
+  var id=row.getAttribute('data-bc-id');
+  if(id){ if(!confirm(_feBcT('fed.bcRemoveConfirm','Ștergeți această trecere de frontieră?'))) return; _feBc.removed.push(id); }
+  row.remove();
+}
+// A szerkesztett / új / törölt átlépések mentése. Visszaad: Promise<{changed, err}>.
+function feSaveCrossings(){
+  var email=((document.getElementById('feEmailSofer')||{}).value||'').trim();
+  var ops=[];
+  _feBc.removed.forEach(function(id){ ops.push({fn:'borderCrossingDelete', arg:{id:id}}); });
+  [].forEach.call(document.querySelectorAll('#fePuncte .fe-border'), function(r){
+    var cur={ direction:(r.querySelector('.fe-b-dir')||{}).value||'OUT', date:(r.querySelector('.fe-b-date')||{}).value||'',
+              time:(r.querySelector('.fe-b-time')||{}).value||'', locatie:((r.querySelector('.fe-b-loc')||{}).value||'').trim() };
+    var orig={}; try{ orig=JSON.parse(r.getAttribute('data-bc-orig')||'{}')||{}; }catch(e){}
+    var changed = cur.direction!==orig.direction || cur.date!==orig.date || cur.time!==orig.time || cur.locatie!==(orig.locatie||'');
+    var id=r.getAttribute('data-bc-id'), src=r.getAttribute('data-bc-src');
+    if(!changed && src!=='new') return;                        // érintetlen (a dedukált is) → nincs írás
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(cur.date) || !/^\d{2}:\d{2}$/.test(cur.time)){ ops.push({bad:true}); return; }
+    var body={ tip: cur.direction==='IN'?'Intrare':'Iesire', at: cur.date+'T'+cur.time, locatie: cur.locatie };
+    if(id){ body.id=id; ops.push({fn:'borderCrossingUpdate', arg:body}); }
+    else { body.email=email; ops.push({fn:'borderCrossingCreate', arg:body}); }
+  });
+  if(ops.some(function(o){return o.bad;})) return Promise.resolve({ err:_feBcT('fed.bcNeedTime','Completați data și ora trecerii de frontieră') });
+  if(ops.length && !email && ops.some(function(o){return o.fn==='borderCrossingCreate';})) return Promise.resolve({ err:_feBcT('fed.bcNeedDriver','Selectați șoferul foii de parcurs') });
+  var chain=Promise.resolve(), firstErr=null;
+  ops.forEach(function(o){ chain=chain.then(function(){ if(firstErr) return; return gas(o.fn,[o.arg]).then(function(r){ if(!r||!r.ok) firstErr=(r&&r.err)||'Eroare de server'; }); }); });
+  return chain.then(function(){ return { changed: ops.length>0, err:firstErr }; });
+}
 function feAddAlim(){document.getElementById('feAlim').insertAdjacentHTML('beforeend', feRowAlim());}
 function feAddAch(){document.getElementById('feAch').insertAdjacentHTML('beforeend', feRowAch());}
 
@@ -3358,6 +3449,9 @@ function feApplyMode(mode){
   if(pdfBtn) pdfBtn.style.display=(mode==='create')?'none':'';
   // Törlés csak létező (mentett) menetlevélen — create módban rejtve.
   if(delBtn) delBtn.style.display=(mode==='create')?'none':'';
+  // határátlépés csak mentett menetlevélen (a sofőr + az időszak kell hozzá)
+  var bcBtn=document.getElementById('feAddBorderBtn'); if(bcBtn) bcBtn.style.display=(mode==='create')?'none':'';
+  if(mode==='create') _feBc={orig:{},removed:[],loaded:null};
   if(title) title.textContent=(mode==='create')?t('fed.createTitle'):t('fed.title');
   // 🔍 GPS-ellenőrzés csak mentett menetlevélen
   var ckBtn=document.getElementById('feCheckBtn'); if(ckBtn) ckBtn.style.display=(mode==='create')?'none':'';
@@ -3649,6 +3743,7 @@ function openFuvEdit(id){
     document.getElementById('feAlim').innerHTML=alim.length?alim.map(feRowAlim).join(''):'';
     document.getElementById('feAch').innerHTML=ach.length?ach.map(feRowAch).join(''):'';
     document.getElementById('fuvEditModal').classList.add('open');
+    feLoadCrossings(f.id);
     feCheckLoad(f.id);
     // Mező-autocomplete: a korábban beírt értékek felkínálása gépelés közben.
     feSetStaticSg();
@@ -3821,7 +3916,7 @@ function _sgRenderFromMap(el, map){
 
 function saveFuvEdit(){
   var id=document.getElementById('feId').value;
-  var puncte=[].map.call(document.querySelectorAll('#fePuncte .fe-row'),function(r){var m={};try{m=JSON.parse(r.getAttribute('data-meta')||'{}')||{};}catch(e){m={};}
+  var puncte=[].map.call(document.querySelectorAll('#fePuncte .fe-row:not(.fe-border)'),function(r){var m={};try{m=JSON.parse(r.getAttribute('data-meta')||'{}')||{};}catch(e){m={};}
     var o=Object.assign({},m,{tip:r.querySelector('.fe-p-tip').value,loc:r.querySelector('.fe-p-loc').value,data:r.querySelector('.fe-p-data').value,time:((r.querySelector('.fe-p-time')||{}).value||'')});
     // kézi átírás után a GPS-jelölés már nem igaz
     if(o.loc_source==='gps'&&o.loc_gps&&o.loc!==o.loc_gps){delete o.loc_source;delete o.loc_gps;}
@@ -3860,9 +3955,25 @@ function saveFuvEdit(){
     });
     return;
   }
-  gas('fuvarlevelUpdate',[id,payload]).then(function(r){
-    if(r&&r.ok){toast(t('cs.waybillSaved'),'ok');closeFuvEdit();loadReceivedFuvarlevelek();}
-    else toast(r&&r.err||'Szerver hiba','err');
+  // 1) a szerkesztett határátlépések, 2) ha a diurnát senki nem írta át kézzel,
+  //    az új átlépésekből számolt érték kerül a mentésbe, 3) a menetlevél maga
+  var _dEx=document.getElementById('feDiurnaEx'), _dIn=document.getElementById('feDiurnaIn');
+  var _ld=_feBc.loaded;
+  var _autoDiurna = !!(_ld && _ld.stored && Number(_ld.stored.ext)===Number(_ld.ext) && Number(_ld.stored.int)===Number(_ld.int)
+                     && Number(_dEx.value||0)===Number(_ld.stored.ext) && Number(_dIn.value||0)===Number(_ld.stored.int));
+  feSaveCrossings().then(function(bc){
+    if(bc&&bc.err){ toast(bc.err,'err'); return null; }
+    if(!(bc&&bc.changed&&_autoDiurna)) return true;
+    return gas('getWaybillCrossings',[id]).then(function(r){
+      if(r&&r.ok&&r.ready){ payload.diurna_externa=r.externDays; payload.diurna_interna=r.internDays; }
+      return true;
+    }).catch(function(){ return true; });
+  }).then(function(go){
+    if(!go) return;
+    gas('fuvarlevelUpdate',[id,payload]).then(function(r){
+      if(r&&r.ok){toast(t('cs.waybillSaved'),'ok');closeFuvEdit();loadReceivedFuvarlevelek();}
+      else toast(r&&r.err||'Szerver hiba','err');
+    });
   });
 }
 
