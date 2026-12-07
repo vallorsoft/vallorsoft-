@@ -14,6 +14,12 @@
 
 ---
 
+## 2026-12-07 — 💶 Megrendelő-kiolvasás: ár + megrendelés-szám QuickCargo-formátumban (PR #710)
+- **Bejelentés:** a megrendelőből (QuickCargo) az ár és a megrendelés-szám nem olvasódott ki.
+- **Ár:** a lerakó címének folytatása az ár-sort is a címhez vette → `lib/orderText.js` `nextValues` ár / fizetési sornál (`PRICE_LINE`) megáll; + `pret agreat` / `tarif agreat` címke.
+- **Megrendelés-szám:** `SERIE/NUMAR` címkék; a számhoz tapadt dátum levágva (`MDS-718107.12.2026` → `MDS-7181`).
+- A valódi megrendelőn minden fő mező helyes (ár, ref, megbízó + CUI, súly, FTL, rendszámok, 1 felrakó + 1 lerakó). Teszt +2; **2771 Jest zöld**.
+
 ## 2026-12-07 — 🔢 Megrendelő-kiolvasás: felrakó / lerakó darabszám a feltöltés után (PR #709)
 - **Bejelentés:** egy 1 felrakós + 1 lerakós megrendelőből a kiolvasás 3 felrakót és 4 lerakót adott (táblázat-fejléc, ár-sor, jogi mondat is pontnak számított).
 - **Feltöltés után felugró ablak** (`orderScanAskCounts`): hány felrakó és hány lerakó — alap 1 + 1, −/+ léptetők.

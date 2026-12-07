@@ -7,6 +7,7 @@
 
 ## 📋 Javítási napló (élő státusz)
 
+- **2026-12-07 (PR #710)** — **Helyi megrendelő-kiolvasás:** csak a tiszta szöveg-értelmező (`lib/orderText`) címkéi / szabályai változtak; nincs új végpont, lekérdezés vagy adat-út.
 - **2026-12-07 (PR #709)** — **Felrakó / lerakó darabszám:** a kliens-darabszám szerveren validált (egész, 1–20; különben figyelmen kívül), a pontok száma így felülről korlátos; az új `lib/stopCount` tiszta függvény (nincs DB / hálózat), a kimenet a meglévő `sanitize` fehérlistán megy át. Nincs új végpont / írási út.
 - **2026-12-07 (PR #708)** — **Megbízó → ügyfél:** az `ensureClientFromDoc` minden lekérdezése `company_id`-szűrt, paraméteres (név-egyezés csak a saját cég ügyfelei közt); a kiolvasott mezők fehérlistázva, hossz-korlátozva (e-mail formátum, ország ISO2); új ügyfél audit-naplózva (`client.create`), `complet_facturare=false`. Csak a meglévő Admin/Manager + `ai-kiolvasas` kapu mögött fut.
 - **2026-12-07 (PR #707)** — **AI megrendelő-kiolvasás a fuvar-kiíráson:** a tulajdonos kifejezett kérésére a `docPrivacy` kivétel-listája `order`-rel bővült (kódba égetve, nem env). Csak a fuvar-kiíró kézi feltöltése (Admin/Manager + `ai-kiolvasas` csomag-kapu) küldi a fájlt a Geminihez; az e-mailes beolvasás, menetlevél-irat, számla, UIT-fotó továbbra is blokkolt (teszttel). A kulcs a headerben megy; audit csak metaadat (modell / AI-használat), a fájl tartalma nem kerül naplóba; a hibaüzenet csonkolva. A saját cég nem kerülhet megbízóként a fuvarra.
