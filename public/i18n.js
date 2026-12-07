@@ -2160,6 +2160,7 @@
     'cs.os.working': { hu: 'Kiolvasás folyamatban…', ro: 'Citire în curs…' },
     'cs.os.learned': { hu: '🧠 tanult címkéből kiolvasva', ro: '🧠 citite din etichete învățate' },
     'cs.os.clientCreated': { hu: 'Megrendelő felvéve az ANAF-ból', ro: 'Client adăugat din ANAF' },
+    'cs.os.clientCreatedDoc': { hu: 'Megrendelő új ügyfélként felvéve a dokumentum adataiból (ellenőrizd az Ügyfeleknél)', ro: 'Client nou adăugat din datele comenzii (verifică la Clienți)' },
     'cs.os.clientFound': { hu: 'Megrendelő az ügyfelek közül', ro: 'Client existent' },
     'cs.os.clientNotFound': { hu: 'A CUI nem található az ANAF-nál', ro: 'CUI-ul nu a fost găsit la ANAF' },
     'cs.os.clientAnafErr': { hu: 'ANAF most nem elérhető — az ügyfelet válaszd ki kézzel', ro: 'ANAF indisponibil — alege clientul manual' },
