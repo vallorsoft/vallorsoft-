@@ -14,6 +14,12 @@
 
 ---
 
+## 2026-12-07 — 🔢 Megrendelő-kiolvasás: felrakó / lerakó darabszám a feltöltés után (PR #709)
+- **Bejelentés:** egy 1 felrakós + 1 lerakós megrendelőből a kiolvasás 3 felrakót és 4 lerakót adott (táblázat-fejléc, ár-sor, jogi mondat is pontnak számított).
+- **Feltöltés után felugró ablak** (`orderScanAskCounts`): hány felrakó és hány lerakó — alap 1 + 1, −/+ léptetők.
+- **`lib/stopCount.js`** — `sectionStops` (szakasz + „Address:” sor alapú pont-kiolvasás, cég + dátum), `fitStops` (szemét-szűrés, cím-tisztítás, duplikátum-összevonás, pontosan n pont, hiány → üres hely), `applyCounts`. A `handlers/orderScan.js` az AI- és a helyi kiolvasás után is alkalmazza; a darabszám az AI-promptba is bekerül.
+- Teszt +7; **2769 Jest zöld**. Cache-bust `?v=20261207stopcnt`.
+
 ## 2026-12-07 — 🏢 Megrendelő-kiolvasás: a megbízó automatikusan ügyfélként (PR #708)
 - **Kérés:** az AI-kiolvasás kezelje a megbízó cég ügyfélként felvételét, és ügyfélként tegye a fuvarra.
 - **AI** (`services/order-ai/gemini.js`) — a megbízó adatai is: Reg.Com., székhely, e-mail, telefon, ország; a megbízó = a megrendelő (nem a fuvarozó).
