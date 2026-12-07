@@ -15,7 +15,8 @@
 const { extractJson, MODELS } = require('../../lib/geminiJson');
 
 const FIELDS = [
-  'client', 'client_cui', 'ref', 'loc_incarcare', 'loc_descarcare',
+  'client', 'client_cui', 'client_reg_com', 'client_adresa', 'client_email', 'client_telefon', 'client_tara',
+  'ref', 'loc_incarcare', 'loc_descarcare',
   'firma_incarcare', 'firma_descarcare',
   'data_incarcare', 'data_descarcare', 'pret', 'valuta', 'km', 'greutate',
   'load_type', 'hossz_cm', 'szel_cm', 'mag_cm',
@@ -29,6 +30,8 @@ const FIELDS = [
 const PROMPT_BASE =
   'Ești un extractor de date din comenzi de transport (RO/HU/EN). Din documentul/atributul primit, ' +
   'extrage DOAR un obiect JSON cu cheile exacte: ' + FIELDS.join(', ') + '. ' +
+  'client = firma care COMANDĂ transportul (beneficiarul / ordonatorul / expeditorul comenzii — cel care plătește), NU transportatorul care execută; ' +
+  'client_cui / client_reg_com / client_adresa (sediul complet) / client_email / client_telefon / client_tara (cod ISO2) = datele acestei firme din antet / semnătură; ' +
   'Reguli: datele în format ISO (YYYY-MM-DD); pret și km și greutate ca numere (fără text); ' +
   'valuta ca RON/EUR; rendszam = numere de înmatriculare; ' +
   'loc_incarcare / loc_descarcare = localitatea de încărcare / descărcare (primul punct); ' +

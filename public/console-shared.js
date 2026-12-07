@@ -1318,7 +1318,7 @@ function renderOrdScanStatus(o){
   var f=_ordScanInfo||{};
   if(f.client_cui) extra.push('CUI: '+esc(f.client_cui));
   var cl=o.client;
-  if(cl&&cl.id) extra.push('<span style="color:var(--status-ok);">'+esc(t(cl.created?'cs.os.clientCreated':'cs.os.clientFound'))+': <b>'+esc(cl.denumire)+'</b></span>');
+  if(cl&&cl.id) extra.push('<span style="color:var(--status-ok);">'+esc(t(cl.created?(cl.source==='doc'?'cs.os.clientCreatedDoc':'cs.os.clientCreated'):'cs.os.clientFound'))+': <b>'+esc(cl.denumire)+'</b></span>');
   else if(cl&&cl.not_found) extra.push('<span style="color:var(--status-warn);">'+esc(t('cs.os.clientNotFound'))+'</span>');
   else if(cl&&cl.anaf_error) extra.push('<span style="color:var(--status-warn);">'+esc(t('cs.os.clientAnafErr'))+'</span>');
   if(f.valuta) extra.push(esc(t('cs.os.currency'))+': '+esc(f.valuta));

@@ -14,6 +14,12 @@
 
 ---
 
+## 2026-12-07 — 🏢 Megrendelő-kiolvasás: a megbízó automatikusan ügyfélként (PR #708)
+- **Kérés:** az AI-kiolvasás kezelje a megbízó cég ügyfélként felvételét, és ügyfélként tegye a fuvarra.
+- **AI** (`services/order-ai/gemini.js`) — a megbízó adatai is: Reg.Com., székhely, e-mail, telefon, ország; a megbízó = a megrendelő (nem a fuvarozó).
+- **`lib/clientByCui.js` `ensureClientFromDoc`** — CUI → meglévő / ANAF-ból felvett; különben név szerint meglévő (jogi forma / írásjel / ékezet független); különben új ügyfél a kiolvasott adatokból (`complet_facturare=false`, audit). A `handlers/orderScan.js` CUI nélkül is hívja; a kiíró ügyfél-választója a kapott ügyfelet köti a fuvarhoz (`client_id`).
+- Teszt +7; **2761 Jest zöld**. Cache-bust `?v=20261207aiclient`.
+
 ## 2026-12-07 — 🤖 Fuvar-kiírás: AI megrendelő-kiolvasás visszakapcsolva (PR #707)
 - **Kérés:** a fuvar kiírásnál teljesen vissza az AI-os megrendelő-kiolvasás és fuvar-létrehozás.
 - **`lib/docPrivacy.js`** — új kivétel `fileKind: 'order'` (a tulajdonos döntése): csak a fuvar-kiíró kézi feltöltése viheti a megrendelőt a Geminihez.

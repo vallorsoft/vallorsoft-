@@ -94,6 +94,11 @@ function sanitize(f) {
   return {
     client: _str(j.client, 200),
     client_cui: _str(j.client_cui, 30),
+    client_reg_com: _str(j.client_reg_com, 40),
+    client_adresa: _str(j.client_adresa, 300),
+    client_email: (() => { const e = _str(j.client_email, 200); return e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e.toLowerCase() : null; })(),
+    client_telefon: _str(j.client_telefon, 40),
+    client_tara: (() => { const c = _str(j.client_tara, 4); return c && /^[A-Za-z]{2}$/.test(c) ? c.toUpperCase() : null; })(),
     ref: _str(j.ref, 120),
     loc_incarcare: _str(j.loc_incarcare, 200),
     loc_descarcare: _str(j.loc_descarcare, 200),
@@ -229,18 +234,23 @@ handlers.scanOrderDocument = async function (req, res, args) {
       } catch (_) { /* tábla hiányzik → tanulás nélkül */ }
     }
     const fields = sanitize(r.fields);
-    // ── Megrendelő a CUI alapján: ha a cég ügyfelei közt megvan, azt kötjük a
-    //    fuvarhoz; ha nincs, az ANAF-ból lekérjük és felvesszük (közös út a
-    //    szöveges fuvarkiírással — lib/clientByCui). Best-effort.
+    // ── Megrendelő → ügyfél: CUI alapján meglévő / ANAF-ból felvett; ha az nem
+    //    ad eredményt, név szerint meglévő; különben új ügyfél a kiolvasott adatokból
+    //    (lib/clientByCui). A fuvar-kiíró az így kapott ügyfelet köti a fuvarhoz.
     let clientInfo = null;
-    if (fields.client_cui) {
+    if (fields.client_cui || fields.client) {
       try {
-        const cr = await clientByCui.ensureClientByCui(cid, fields.client_cui, { req, source: 'order_scan_anaf' });
+        const cr = await clientByCui.ensureClientFromDoc(cid, {
+          name: fields.client, cui: fields.client_cui, regCom: fields.client_reg_com,
+          address: fields.client_adresa, email: fields.client_email, phone: fields.client_telefon,
+          country: fields.client_tara,
+        }, { req, source: 'order_scan_anaf', docSource: r.ai_used ? 'order_scan_ai' : 'order_scan_doc' });
         if (cr.client) {
           fields.client = cr.client.denumire;
-          clientInfo = { id: cr.client.id, denumire: cr.client.denumire, cui_cif: cr.client.cui_cif || fields.client_cui, created: !!cr.created };
-        } else if (cr.notFound) clientInfo = { not_found: true, cui: fields.client_cui };
-        else if (cr.err) clientInfo = { anaf_error: cr.err, cui: fields.client_cui };
+          clientInfo = { id: cr.client.id, denumire: cr.client.denumire, cui_cif: cr.client.cui_cif || fields.client_cui || null,
+            created: !!cr.created, source: cr.source || null };
+        } else if (cr.anafNotFound) clientInfo = { not_found: true, cui: fields.client_cui };
+        else if (cr.anafErr) clientInfo = { anaf_error: cr.anafErr, cui: fields.client_cui };
       } catch (_) { /* ügyfél-felvétel nélkül */ }
     }
     // A kiolvasás eltárolása a mentésig (a javításokból így tanulhatunk) — max. 3 napig.

@@ -24,7 +24,7 @@ jest.mock('../../services/order-ai', () => ({ extractFields: (...a) => mockExtra
 
 // Ügyfél a CUI alapján (ANAF) — mockolva, nincs valódi ANAF-hívás.
 const mockEnsure = jest.fn(async () => ({ client: null, created: false, invalid: true }));
-jest.mock('../../lib/clientByCui', () => ({ ensureClientByCui: (...a) => mockEnsure(...a) }));
+jest.mock('../../lib/clientByCui', () => ({ ensureClientFromDoc: (...a) => mockEnsure(...a) }));
 
 const handler = require('../../handlers/orderScan');
 
@@ -158,7 +158,8 @@ describe('handlers/orderScan — scanOrderDocument', () => {
     const r = await call(ADMIN, IMG);
     expect(r.result.fields.hacker_field).toBeUndefined();
     expect(Object.keys(r.result.fields).sort()).toEqual([
-      'client', 'client_cui', 'data_descarcare', 'data_incarcare',
+      'client', 'client_adresa', 'client_cui', 'client_email', 'client_reg_com', 'client_tara', 'client_telefon',
+      'data_descarcare', 'data_incarcare',
       'deliveries', 'firma_descarcare', 'firma_incarcare', 'hossz_cm', 'km', 'load_type',
       'loc_descarcare', 'loc_incarcare', 'mag_cm', 'observatii', 'pickups', 'pret',
       'ref', 'rendszam_camion', 'rendszam_remorca', 'suly_kg', 'szel_cm', 'valuta',
@@ -342,24 +343,34 @@ describe('handlers/orderScan — megrendelő a CUI alapján (ANAF)', () => {
 
   test('új ügyfél az ANAF-ból → a hivatalos név + client a válaszban', async () => {
     mockGeminiJson({ client: 'Valami', client_cui: 'RO47859317', loc_incarcare: 'Arad' });
-    mockEnsure.mockResolvedValue({ client: { id: 55, denumire: 'VALLOR TEAM SRL', cui_cif: '47859317' }, created: true });
+    mockEnsure.mockResolvedValue({ client: { id: 55, denumire: 'VALLOR TEAM SRL', cui_cif: '47859317' }, created: true, source: 'anaf' });
     const r = await call(ADMIN, IMG);
-    expect(mockEnsure).toHaveBeenCalledWith(1, 'RO47859317', expect.objectContaining({ source: 'order_scan_anaf' }));
+    expect(mockEnsure).toHaveBeenCalledWith(1, expect.objectContaining({ name: 'Valami', cui: 'RO47859317' }),
+      expect.objectContaining({ source: 'order_scan_anaf' }));
     expect(r.result.ok).toBe(true);
     expect(r.result.fields.client).toBe('VALLOR TEAM SRL');
-    expect(r.result.client).toEqual({ id: 55, denumire: 'VALLOR TEAM SRL', cui_cif: '47859317', created: true });
+    expect(r.result.client).toEqual({ id: 55, denumire: 'VALLOR TEAM SRL', cui_cif: '47859317', created: true, source: 'anaf' });
   });
 
   test('ANAF nem találja → not_found, a kiolvasott név marad', async () => {
     mockGeminiJson({ client: 'Valami SRL', client_cui: '12345678' });
-    mockEnsure.mockResolvedValue({ client: null, created: false, notFound: true });
+    mockEnsure.mockResolvedValue({ client: null, created: false, anafNotFound: true });
     const r = await call(MANAGER, IMG);
     expect(r.result.fields.client).toBe('Valami SRL');
     expect(r.result.client).toEqual({ not_found: true, cui: '12345678' });
   });
 
-  test('nincs CUI → nincs ANAF-hívás', async () => {
-    mockGeminiJson({ client: 'Valami SRL' });
+  test('nincs CUI → ügyfél a név / kiolvasott adatok alapján (új ügyfélként felvéve)', async () => {
+    mockGeminiJson({ client: 'Valami SRL', client_adresa: 'Str. X 1, Cluj', client_email: 'Office@Valami.ro', client_tara: 'ro' });
+    mockEnsure.mockResolvedValue({ client: { id: 77, denumire: 'Valami SRL', cui_cif: null }, created: true, source: 'doc' });
+    const r = await call(ADMIN, IMG);
+    expect(mockEnsure).toHaveBeenCalledWith(1, expect.objectContaining({
+      name: 'Valami SRL', cui: null, address: 'Str. X 1, Cluj', email: 'office@valami.ro', country: 'RO' }), expect.any(Object));
+    expect(r.result.client).toMatchObject({ id: 77, created: true, source: 'doc' });
+  });
+
+  test('se név, se CUI → nincs ügyfél-felvétel', async () => {
+    mockGeminiJson({ loc_incarcare: 'Arad' });
     const r = await call(ADMIN, IMG);
     expect(mockEnsure).not.toHaveBeenCalled();
     expect(r.result.client).toBeNull();
