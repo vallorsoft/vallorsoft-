@@ -65,3 +65,25 @@ test('több pont kérve, mint amennyi van → üres helyekkel kiegészítve', ()
 test('darabszám nélkül változatlan', () => {
   expect(sc.applyCounts(NOISY, TEXT, null)).toBe(NOISY);
 });
+
+describe('lib/orderText — ár + megrendelés-szám (QuickCargo-szerű)', () => {
+  const ot = require('../../lib/orderText');
+  const T = [
+    'Beta Logistic SRL', 'CUI/CIF: RO11111111',
+    'COMANDA DE TRANSPORT RUTIER SERIE/NUMAR:BL-450107.12.2026',
+    'DETALII DESCARCARE', 'DATA/ORALOCATIEREFERINTA', '2026-12-10', 'GAMMA DEPOZIT SRL',
+    'Address: Strada Exemplu 7, Sibiu, 550000, Romania',
+    'PRET AGREAT1500 EUR + TVA', 'MODALITATE PLATA',
+  ].join('\n');
+
+  test('az ár-sor nem olvad a lerakó címébe → ár kiolvasva', () => {
+    const f = ot.parseOrderText(T, {}).fields;
+    expect(f.pret).toBe(1500);
+    expect(f.valuta).toBe('EUR');
+    expect(String(f.loc_descarcare || '')).not.toMatch(/PRET/);
+  });
+
+  test('SERIE/NUMAR + hozzátapadt dátum → a szám a dátum nélkül', () => {
+    expect(ot.parseOrderText(T, {}).fields.ref).toBe('BL-4501');
+  });
+});
