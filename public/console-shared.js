@@ -1167,23 +1167,71 @@ function _ordScanRead(file, cb){
   fr.readAsDataURL(file);
 }
 
+// A feltöltés után egy ablak kérdezi meg, hány felrakó és hány lerakó van a
+// megrendelőn (alap 1 + 1) — a kiolvasás pontosan ennyi pontot ad vissza.
+function orderScanAskCounts(fileName, cb){
+  var old=document.getElementById('ordScanCountBack'); if(old) old.remove();
+  var back=document.createElement('div');
+  back.id='ordScanCountBack'; back.className='modal-back';
+  back.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:9998;padding:16px;';
+  var box=document.createElement('div');
+  box.className='modal glass';
+  box.style.cssText='max-width:420px;width:100%;padding:20px;border-radius:14px;';
+  var num=function(id,label){
+    return '<div style="flex:1;min-width:0;">'
+      +'<label for="'+id+'" style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;">'+esc(label)+'</label>'
+      +'<div style="display:flex;align-items:center;gap:6px;">'
+      +'<button type="button" class="btn ghost" style="min-width:40px;font-size:18px;padding:6px 0;" onclick="orderScanCountStep(\''+id+'\',-1)">−</button>'
+      +'<input type="number" id="'+id+'" class="input" min="1" max="20" value="1" inputmode="numeric" style="text-align:center;font-size:18px;font-weight:700;min-width:0;">'
+      +'<button type="button" class="btn ghost" style="min-width:40px;font-size:18px;padding:6px 0;" onclick="orderScanCountStep(\''+id+'\',1)">+</button>'
+      +'</div></div>';
+  };
+  box.innerHTML='<h3 style="margin:0 0 4px;font-size:16px;">📄 '+esc(t('cs.os.cntTitle'))+'</h3>'
+    +'<div class="text-muted" style="font-size:12px;margin-bottom:14px;word-break:break-all;">'+esc(fileName||'')+'</div>'
+    +'<div style="font-size:13px;margin-bottom:14px;">'+esc(t('cs.os.cntHint'))+'</div>'
+    +'<div style="display:flex;gap:14px;margin-bottom:18px;">'+num('ordScanCntPu',t('cs.os.cntPu'))+num('ordScanCntDe',t('cs.os.cntDe'))+'</div>'
+    +'<div style="display:flex;gap:10px;justify-content:flex-end;">'
+    +'<button type="button" class="btn ghost" id="ordScanCntCancel">'+esc(t('common.cancel')||'Anulează')+'</button>'
+    +'<button type="button" class="btn primary" id="ordScanCntOk">'+esc(t('cs.os.cntGo'))+'</button>'
+    +'</div>';
+  back.appendChild(box);
+  document.body.appendChild(back);
+  var close=function(){ back.remove(); };
+  var val=function(id){ var n=parseInt((document.getElementById(id)||{}).value,10); return (n>=1&&n<=20)?n:1; };
+  document.getElementById('ordScanCntCancel').onclick=function(){ close(); cb(null); };
+  document.getElementById('ordScanCntOk').onclick=function(){ var c={ pickups:val('ordScanCntPu'), deliveries:val('ordScanCntDe') }; close(); cb(c); };
+  back.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); document.getElementById('ordScanCntOk').click(); } if(e.key==='Escape'){ close(); cb(null); } });
+  setTimeout(function(){ var i=document.getElementById('ordScanCntOk'); if(i) i.focus(); },30);
+}
+function orderScanCountStep(id,d){
+  var el=document.getElementById(id); if(!el) return;
+  var n=(parseInt(el.value,10)||1)+d; el.value=Math.max(1,Math.min(20,n));
+}
+
 function orderScanFile(input){
   var f=input&&input.files&&input.files[0];
   if(!f) return;
   // 8 MB-os szerver-korlát — a kép ugyan lekicsinyítve megy az AI-hoz, de a
   // csatolmány az eredeti, ezért az eredetin ellenőrizzük.
   if(f.size>8*1024*1024){ toast(t('cs.os.tooBig'),'err'); return; }
+  orderScanAskCounts(f.name,function(counts){
+    if(!counts){ try{ input.value=''; }catch(e){} return; }
+    _orderScanRun(f,counts);
+  });
+}
+
+function _orderScanRun(f,counts){
   var btn=document.getElementById('ordScanBtn');
   var box=document.getElementById('ordScanStatus');
   if(btn){ btn.disabled=true; }
   if(box) box.innerHTML='<div class="glass-soft" style="padding:10px;font-size:12px;">⏳ '+esc(t('cs.os.working'))+'</div>';
   _ordScanRead(f,function(p){
     if(!p){ if(btn) btn.disabled=false; if(box) box.innerHTML=''; toast(t('cs.os.readErr'),'err'); return; }
-    gas('scanOrderDocument',[{ mimeType:p.aiMime, data:p.aiData, fileName:f.name }]).then(function(r){
+    gas('scanOrderDocument',[{ mimeType:p.aiMime, data:p.aiData, fileName:f.name, pickups_count:counts.pickups, deliveries_count:counts.deliveries }]).then(function(r){
       if(btn) btn.disabled=false;
       if(r&&r.ok){
         _ordScanPending={ fileName:f.name, dataUrl:p.dataUrl };
-        var filled=orderScanFill(r.fields||{});
+        var filled=orderScanFill(r.fields||{}, r.counts||counts);
         _ordScanInfo=r.fields||{};
         window._ordScanId=r.scan_id||null;
         // Megrendelő: a CUI alapján megtalált / ANAF-ból felvett ügyfél a választóba
@@ -1224,7 +1272,7 @@ function vsFmtPrice(pret,valuta){
 // A kiolvasott mezők beírása az űrlapra. Csak a NEM üres AI-értékeket írja
 // (a null mezők a meglévő kézi tartalmat nem törlik). Visszatér: hány mező
 // töltődött ki.
-function orderScanFill(f){
+function orderScanFill(f, counts){
   var n=0;
   function set(id,val){
     var el=document.getElementById(id);
@@ -1250,6 +1298,17 @@ function orderScanFill(f){
   var deliveries = Array.isArray(f.deliveries) ? f.deliveries.filter(function(s){ return s && (s.loc || s.firma || s.data); }) : [];
   var firstPickup = pickups[0] || { loc: f.loc_incarcare, firma: f.firma_incarcare, data: f.data_incarcare };
   var firstDelivery = deliveries[0] || { loc: f.loc_descarcare, firma: f.firma_descarcare, data: f.data_descarcare };
+  // A megadott darabszám (feltöltés utáni ablak): pontosan ennyi felrakó / lerakó —
+  // a hiányzók üres helyként (a diszpécser tölti ki).
+  if(counts && counts.pickups>0 && counts.deliveries>0){
+    var _pad=function(arr,first,n){
+      var a=arr.length?arr.slice():[first];
+      while(a.length<n) a.push({ loc:'', firma:'', data:'', _ph:1 });
+      return a.slice(0,n);
+    };
+    pickups=_pad(pickups,firstPickup,counts.pickups);
+    deliveries=_pad(deliveries,firstDelivery,counts.deliveries);
+  }
   set('oLoad', firstPickup.loc);        set('oLoadFirma', firstPickup.firma);
   set('oUnload', firstDelivery.loc);    set('oUnloadFirma', firstDelivery.firma);
   // datetime-local: a dátum-csak érték érvénytelen a mezőnek → 00:00-tal
@@ -1277,8 +1336,8 @@ function orderScanFill(f){
   if(typeof window.ocLoadScannedStops==='function'){
     var _pu = pickups.length ? pickups : [firstPickup];
     var _de = deliveries.length ? deliveries : [firstDelivery];
-    var _st = _pu.map(function(s){ return { kind:'pickup', loc:s.loc||'', firma:s.firma||'', data:s.data||'' }; })
-      .concat(_de.map(function(s){ return { kind:'delivery', loc:s.loc||'', firma:s.firma||'', data:s.data||'' }; }));
+    var _st = _pu.map(function(s){ return { kind:'pickup', loc:s.loc||'', firma:s.firma||'', data:s.data||'', _ph:1 }; })
+      .concat(_de.map(function(s){ return { kind:'delivery', loc:s.loc||'', firma:s.firma||'', data:s.data||'', _ph:1 }; }));
     try{ window.ocLoadScannedStops(_st); }catch(e){}
   }
   // FTL/LTL — a két pipa egymást kizárja (mint kézi kattintásnál)

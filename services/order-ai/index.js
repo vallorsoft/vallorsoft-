@@ -46,7 +46,7 @@ async function _own(companyId) {
   } catch (_) { return null; }
 }
 
-// opts: { text, docText?, pdfBuffer, pdfName, fileBuffer, mimeType, samples, companyId, own, aiEnabled, useAi }
+// opts: { text, docText?, pdfBuffer, pdfName, fileBuffer, mimeType, samples, companyId, own, aiEnabled, useAi, counts? }
 async function extractFields(opts) {
   if (!DOCS_LOCAL_ONLY) throw new Error('DOCS_LOCAL_ONLY kötelező'); // védőkorlát
   const o = opts || {};
@@ -61,7 +61,7 @@ async function extractFields(opts) {
   if (o.useAi && process.env.GEMINI_API_KEY && ((buf && buf.length) || len(text) >= MIN_TEXT)) {
     try {
       const g = await gemini.extract({ text, fileBuffer: buf || undefined, mimeType: mime || undefined,
-        samples: o.samples, fileKind: 'order' });
+        samples: o.samples, fileKind: 'order', counts: o.counts });
       const fields = Object.assign({}, g.fields || {});
       const own = o.own || await _own(o.companyId);
       // A saját (fuvarozó) cég nem lehet megbízó.

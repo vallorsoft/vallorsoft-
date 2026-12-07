@@ -384,3 +384,25 @@ describe('handlers/orderScan — megrendelő a CUI alapján (ANAF)', () => {
     expect(r.result.client).toBeNull();
   });
 });
+
+describe('handlers/orderScan — felrakó / lerakó darabszám', () => {
+  beforeEach(() => { mockFeatureOn = true; mockEnsure.mockReset(); mockEnsure.mockResolvedValue({ client: null }); });
+
+  test('1 + 1 megadva → pontosan egy-egy pont, a szemét kiszűrve', async () => {
+    mockGeminiJson({
+      pickups: [{ loc: 'DATA/ORALOCATIEREFERINTA', data: '2026-12-08' }, { loc: 'ul. Przykladowa 5, Rzeszow, 35001, Polonia' }, { loc: 'Str. Gara 1, Arad, 310000, Romania' }],
+      deliveries: [{ loc: 'Strada Exemplu 7, Sibiu, 550000, Romania' }, { loc: 'conform comenzii penalizari de 20%' }],
+    });
+    const r = await call(ADMIN, [Object.assign({}, IMG[0], { pickups_count: 1, deliveries_count: 1 })]);
+    expect(r.result.counts).toEqual({ pickups: 1, deliveries: 1 });
+    expect(r.result.fields.pickups).toHaveLength(1);
+    expect(r.result.fields.deliveries).toHaveLength(1);
+    expect(r.result.fields.loc_descarcare).toBe('Strada Exemplu 7, Sibiu, 550000, Romania');
+  });
+
+  test('érvénytelen darabszám → nincs igazítás', async () => {
+    mockGeminiJson({ loc_incarcare: 'Arad' });
+    const r = await call(ADMIN, [Object.assign({}, IMG[0], { pickups_count: 99, deliveries_count: 'x' })]);
+    expect(r.result.counts).toBeNull();
+  });
+});

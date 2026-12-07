@@ -31,6 +31,7 @@ const { featureEnabled } = require('../lib/featureEnabled');
 const audit = require('../lib/audit');
 const orderLearn = require('../lib/orderLearn');
 const clientByCui = require('../lib/clientByCui');
+const stopCount = require('../lib/stopCount');
 
 const handlers = {};
 
@@ -195,6 +196,12 @@ handlers.scanOrderDocument = async function (req, res, args) {
       catch (_) { /* a szöveg-kinyerés hibája ne buktassa a kiolvasást */ }
     }
 
+    // A felrakó / lerakó pontok száma (a feltöltés utáni ablakból; alap 1 + 1).
+    //    Ha a kliens nem küldte (régi felület), nincs igazítás.
+    const _cnt = (v) => { const n = parseInt(v, 10); return n >= 1 && n <= stopCount.MAX_STOPS ? n : null; };
+    const counts = (_cnt(a.pickups_count) && _cnt(a.deliveries_count))
+      ? { pickups: _cnt(a.pickups_count), deliveries: _cnt(a.deliveries_count) } : null;
+
     // Tanulás: a cég legutóbbi 5 egyedi ügyfél-sablonját few-shot példaként
     // hozzáfűzzük a system-prompthoz. Best-effort — hiba esetén hint nélkül fut.
     const samples = await loadCompanySamples(cid);
@@ -211,6 +218,7 @@ handlers.scanOrderDocument = async function (req, res, args) {
       pdfName: _str(a.fileName, 200) || undefined,
       aiEnabled: true,
       useAi: true,          // a fuvar-kiíró kézi feltöltése: AI (Gemini), helyi tartalékkal
+      counts,
       samples,
       companyId: cid,
     });
@@ -233,6 +241,8 @@ handlers.scanOrderDocument = async function (req, res, args) {
         }
       } catch (_) { /* tábla hiányzik → tanulás nélkül */ }
     }
+    // Pontosan annyi felrakó / lerakó, amennyit a felhasználó megadott.
+    if (counts) { try { r.fields = stopCount.applyCounts(r.fields || {}, fullText, counts); } catch (_) { /* igazítás nélkül */ } }
     const fields = sanitize(r.fields);
     // ── Megrendelő → ügyfél: CUI alapján meglévő / ANAF-ból felvett; ha az nem
     //    ad eredményt, név szerint meglévő; különben új ügyfél a kiolvasott adatokból
@@ -280,6 +290,7 @@ handlers.scanOrderDocument = async function (req, res, args) {
         ok: true,
         fields,
         confidence: typeof r.confidence === 'number' ? r.confidence : null,
+        counts,
         ai_used: !!r.ai_used,
         model: r.model || null,
         ocr_used: !!r.ocr_used,

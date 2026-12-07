@@ -972,7 +972,7 @@
   // ha a listában már volt (üres) állomás — korábban csak üres listánál vette át.
   // A lépést nem váltja; a legacy mezőket is szinkronizálja.
   function ocLoadScannedStops(stops) {
-    var list = (Array.isArray(stops) ? stops : []).filter(function (s) { return s && (s.loc || s.firma || s.data); });
+    var list = (Array.isArray(stops) ? stops : []).filter(function (s) { return s && (s.loc || s.firma || s.data || s._ph); });
     if (!list.length) return 0;
     OC.stops = list.slice(0, 20).map(function (s) {
       var d = String(s.data || '');
