@@ -1330,7 +1330,8 @@ function renderOrdScanStatus(o){
     +'<div class="text-muted" style="margin-top:4px;">'
     +esc(t('cs.os.filled'))+': <b>'+o.filled+'</b> · '+esc(t('cs.os.conf'))+': '+conf
     +(o.learned?' · <b>'+o.learned+'</b> '+esc(t('cs.os.learned')):'')
-    +' · <span style="color:var(--status-warn);">'+esc(t(o.ocr_used?'cs.os.localOcr':'cs.os.noAi'))+'</span></div>'
+    +(o.ai_used?' · <span style="color:var(--status-ok);">'+esc(t('cs.os.aiUsed'))+'</span></div>'
+      :' · <span style="color:var(--status-warn);">'+esc(t(o.ocr_used?'cs.os.localOcr':'cs.os.noAi'))+'</span></div>')
     +(extra.length?'<div class="text-muted" style="margin-top:4px;">'+extra.join(' · ')+'</div>':'')
     +'<label style="display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer;">'
     +'<input type="checkbox" id="ordScanAttach" checked style="width:15px;height:15px;cursor:pointer;"> '

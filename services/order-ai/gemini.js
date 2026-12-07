@@ -80,7 +80,7 @@ const MAX_INLINE_PDF_BYTES = 10 * 1024 * 1024;
 // `fileBuffer`+`mimeType` a általános (kép vagy PDF) út — a kettő ugyanoda fut.
 // A `samples` (opcionális) a cég korábbi megerősített ügyfél-sablonjai —
 // few-shot példaként a Gemini system-prompthoz csatolva (lásd `buildPromptWithSamples`).
-async function extract({ text, pdfBuffer, fileBuffer, mimeType, samples /*, pdfName */ }) {
+async function extract({ text, pdfBuffer, fileBuffer, mimeType, samples, fileKind /*, pdfName */ }) {
   let parts;
   let buf = fileBuffer || pdfBuffer || null;
   let mime = fileBuffer ? (mimeType || 'application/octet-stream') : 'application/pdf';
@@ -99,7 +99,7 @@ async function extract({ text, pdfBuffer, fileBuffer, mimeType, samples /*, pdfN
 
   try {
     const systemPrompt = buildPromptWithSamples(samples);
-    const { json, model } = await extractJson({ systemPrompt, parts });
+    const { json, model } = await extractJson({ systemPrompt, parts, fileKind });
     const confidence = typeof json.confidence === 'number' ? json.confidence : 0.7;
     delete json.confidence;
     return { fields: json, confidence, model };

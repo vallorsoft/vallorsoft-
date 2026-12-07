@@ -14,6 +14,13 @@
 
 ---
 
+## 2026-12-07 — 🤖 Fuvar-kiírás: AI megrendelő-kiolvasás visszakapcsolva (PR #707)
+- **Kérés:** a fuvar kiírásnál teljesen vissza az AI-os megrendelő-kiolvasás és fuvar-létrehozás.
+- **`lib/docPrivacy.js`** — új kivétel `fileKind: 'order'` (a tulajdonos döntése): csak a fuvar-kiíró kézi feltöltése viheti a megrendelőt a Geminihez.
+- **`services/order-ai/index.js`** — `useAi: true` (csak a `handlers/orderScan.js` adja) → Gemini-kiolvasás (multi-drop, tanult ügyfél-minták few-shotként); hiba / kulcs-hiány esetén a helyi kiolvasás (PDF-szöveg + helyi OCR). Az AI által üresen hagyott mezőket a helyi kiolvasás pótolja; a saját cég (név / CUI) nem lehet megbízó.
+- **Kliens** — „🤖 Citire cu AI” jelzés a kiolvasás-kártyán (`cs.os.aiUsed`, RO+HU); cache-bust `?v=20261207aiscan`. A mezők előtöltése, a fuvar mentése és a fájl csatolása a meglévő úton.
+- **Helyben marad:** e-mailes megrendelés-beolvasás, menetlevél-iratok, számla, UIT-fotó. Teszt +1 eset; **2755 Jest zöld**.
+
 ## 2026-12-06 — 📑 Menetlevél-iratok: a kézzel a fuvarhoz csatolt irat nem esik ki „más referencia” miatt (PR #706)
 - **Bejelentés:** a felhasználó egy aláírt fuvar-megbízást (COMANDA TRANSPORT) kifejezetten a fuvarhoz töltött fel, a rendszer mégis „❌ Nem ehhez a menetlevélhez tartozik — egyik fuvarral sem egyezik · más referencia NR822823” jelzéssel elutasította.
 - **Gyökér:** a menetlevél irat-ellenőrzése ügyfelenként megtanulja, melyik felirat után áll a referencia. Ennél az ügyfélnél a tanult felirat utáni érték („NR8228/23”) nem egyezett betű szerint a fuvar referenciájával → „más referencia” → a pontszám a párosítási küszöb alá esett, és a fuvarhoz kötött iratot a tartalék-út is eldobta. A felhasználó kézi kötése így semmit nem ért.

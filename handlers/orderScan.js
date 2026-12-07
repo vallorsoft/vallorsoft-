@@ -205,6 +205,7 @@ handlers.scanOrderDocument = async function (req, res, args) {
       mimeType,
       pdfName: _str(a.fileName, 200) || undefined,
       aiEnabled: true,
+      useAi: true,          // a fuvar-kiíró kézi feltöltése: AI (Gemini), helyi tartalékkal
       samples,
       companyId: cid,
     });
@@ -270,6 +271,7 @@ handlers.scanOrderDocument = async function (req, res, args) {
         fields,
         confidence: typeof r.confidence === 'number' ? r.confidence : null,
         ai_used: !!r.ai_used,
+        model: r.model || null,
         ocr_used: !!r.ocr_used,
         learned_from: Object.keys(applied).length,
         scan_id: scanId,

@@ -30,18 +30,38 @@ describe('lib/docPrivacy', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  test('csak a bon (fileKind=receipt) vihet fájlt; más fajta címke nem nyit kaput', async () => {
+  test('csak a bon (receipt) és a fuvar-kiíró megrendelője (order) vihet fájlt', async () => {
     const img = [{ inlineData: { mimeType: 'image/jpeg', data: 'AAAA' } }];
-    for (const k of ['order', 'invoice', 'uit', 'photo', undefined]) {
+    for (const k of ['invoice', 'uit', 'photo', 'waybill', undefined]) {
       await expect(extractJson({ systemPrompt: 'x', parts: img, fileKind: k }))
         .rejects.toMatchObject({ code: 'DOCS_LOCAL_ONLY' });
     }
     expect(global.fetch).not.toHaveBeenCalled();
     expect(docPrivacy.fileAllowed('receipt')).toBe(true);
-    expect(docPrivacy.ALLOWED_FILE_KINDS).toEqual(['receipt']);
+    expect(docPrivacy.fileAllowed('order')).toBe(true);
+    expect(docPrivacy.ALLOWED_FILE_KINDS).toEqual(['receipt', 'order']);
   });
 
-  test('megrendelő-kiolvasás (fájl + szöveg) mindig helyi, hálózat nélkül', async () => {
+  test('fuvar-kiíró (useAi) → AI-val olvas; a saját cég nem lehet megbízó', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify({
+      candidates: [{ content: { parts: [{ text: JSON.stringify({ client: 'ACME SRL', client_cui: 'RO123', loc_incarcare: 'Cluj', confidence: 0.9 }) }] } }],
+    }) });
+    const r = await orderAi.extractFields({ fileBuffer: Buffer.from('%PDF'), mimeType: 'application/pdf', useAi: true,
+      own: { ownNames: ['Vallor'], ownCui: '' } });
+    expect(r.ai_used).toBe(true);
+    expect(r.fields.loc_incarcare).toBe('Cluj');
+    expect(global.fetch).toHaveBeenCalled();
+    global.fetch.mockReset();
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify({
+      candidates: [{ content: { parts: [{ text: JSON.stringify({ client: 'Vallor Team SRL', client_cui: 'RO 47859317' }) }] } }],
+    }) });
+    const r2 = await orderAi.extractFields({ fileBuffer: Buffer.from('%PDF'), mimeType: 'application/pdf', useAi: true,
+      own: { ownNames: ['Vallor Team SRL'], ownCui: '47859317' } });
+    expect(r2.fields.client).toBeNull();
+    expect(r2.fields.client_cui).toBeNull();
+  });
+
+  test('megrendelő-kiolvasás useAi nélkül (pl. e-mail) mindig helyi, hálózat nélkül', async () => {
     const r = await orderAi.extractFields({
       text: 'Comanda nr. REF-123 CUI RO47859317 pret 1500 EUR',
       fileBuffer: Buffer.from('%PDF'), mimeType: 'application/pdf', aiEnabled: true,
