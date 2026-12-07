@@ -2184,6 +2184,7 @@
     'cs.os.filled': { hu: 'Kitöltött mező', ro: 'Câmpuri completate' },
     'cs.os.conf': { hu: 'Bizonyosság', ro: 'Încredere' },
     'cs.os.noAi': { hu: '🔒 Helyi kiolvasás (a dokumentum nem hagyja el a szervert) — ellenőrizd a mezőket', ro: '🔒 Citire locală (documentul nu părăsește serverul) — verifică câmpurile' },
+    'cs.os.aiUsed': { hu: '🤖 AI-kiolvasás — ellenőrizd a mezőket mentés előtt', ro: '🤖 Citire cu AI — verifică câmpurile înainte de salvare' },
     'cs.os.localOcr': { hu: '🔒 Helyi szövegfelismerés (szkennelt / fotó) — ellenőrizd a mezőket', ro: '🔒 Recunoaștere text locală (scanat / poză) — verifică câmpurile' },
     'cs.os.attach': { hu: 'A fájl csatolása a fuvarhoz mentés után', ro: 'Atașează fișierul la cursă după salvare' },
     'cs.os.clear': { hu: 'Elvetés', ro: 'Renunță' },
