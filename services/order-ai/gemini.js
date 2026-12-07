@@ -83,7 +83,7 @@ const MAX_INLINE_PDF_BYTES = 10 * 1024 * 1024;
 // `fileBuffer`+`mimeType` a általános (kép vagy PDF) út — a kettő ugyanoda fut.
 // A `samples` (opcionális) a cég korábbi megerősített ügyfél-sablonjai —
 // few-shot példaként a Gemini system-prompthoz csatolva (lásd `buildPromptWithSamples`).
-async function extract({ text, pdfBuffer, fileBuffer, mimeType, samples, fileKind /*, pdfName */ }) {
+async function extract({ text, pdfBuffer, fileBuffer, mimeType, samples, fileKind, counts /*, pdfName */ }) {
   let parts;
   let buf = fileBuffer || pdfBuffer || null;
   let mime = fileBuffer ? (mimeType || 'application/octet-stream') : 'application/pdf';
@@ -101,7 +101,13 @@ async function extract({ text, pdfBuffer, fileBuffer, mimeType, samples, fileKin
   }
 
   try {
-    const systemPrompt = buildPromptWithSamples(samples);
+    let systemPrompt = buildPromptWithSamples(samples);
+    // A felhasználó megadta a pontok számát (fuvar-kiíró feltöltés utáni ablak).
+    if (counts && counts.pickups > 0 && counts.deliveries > 0) {
+      systemPrompt += `\n\nIMPORTANT: utilizatorul a confirmat că această comandă are EXACT ${counts.pickups} punct(e) de încărcare și EXACT ${counts.deliveries} punct(e) de descărcare. ` +
+        `Returnează pickups[] cu EXACT ${counts.pickups} elemente și deliveries[] cu EXACT ${counts.deliveries} elemente, în ordinea din document. ` +
+        'Un punct = o adresă reală (stradă, localitate, cod poștal, țară) + firma de la acea adresă + data; NU folosi capete de tabel, clauze contractuale, prețuri sau datele clientului/transportatorului ca puncte.';
+    }
     const { json, model } = await extractJson({ systemPrompt, parts, fileKind });
     const confidence = typeof json.confidence === 'number' ? json.confidence : 0.7;
     delete json.confidence;
