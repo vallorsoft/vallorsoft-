@@ -20,7 +20,7 @@
 - **Útvonal-tanulás:** a sofőr korábbi lezárt fuvarjai viszonylatonként (első felrakó városa → utolsó lerakó városa), a tényleges időtartamok átlaga (kiugró út kihagyva) a becslésbe keverve — 1 út 33%, 3 út 60%, 8+ út 80% súllyal; a ± tartomány is szűkül.
 - **Sofőr-profil** (`driver_drive_profile`): a GPS-ben mért menetidő / HERE-menetidő szorzó (0,85–1,5), átlagsebesség, tipikus napi vezetési idő — hetente újratanulva.
 - **Felület:** 🛞 ikon a fuvarlista fuvar-száma mellett (zöld időben / sárga szoros / piros késik / szürke régi GPS); kattintásra buborék állomásonként (várható idő ± tartomány, km, szünetek, éjszakai pihenő, viszonylat-átlag) + 🔄 kézi frissítés (fuvaronként 2 percenként). HERE-kulcs nélkül vagy kikapcsolt `order-eta` funkciónál nincs ikon.
-- **Háttér:** `startOrderEtaScheduler` 15 perces tick, fuvaronként 3 óránként, csak HERE-kulcsos cégnél, éjjel szünetel. Migráció `db/zzzz-order-eta.sql`; GDPR export / anonimizálás bekötve. Teszt +11 (`orderEta.test.js`); **2795 Jest zöld**; valós Postgres 16-on végigfuttatva.
+- **Háttér:** `startOrderEtaScheduler` 15 perces tick, fuvaronként 3 óránként, csak HERE-kulcsos cégnél; **éjszaka (22:00–06:00, `ORDER_ETA_NIGHT`) nincs háttér-frissítés**, a kézi 🔄 akkor is megy. Migráció `db/zzzz-order-eta.sql`; GDPR export / anonimizálás bekötve. Teszt +13 (`orderEta.test.js`); **2797 Jest zöld**; valós Postgres 16-on végigfuttatva.
 
 ## 2026-12-07 — 💶 Megrendelő-kiolvasás: ár + megrendelés-szám QuickCargo-formátumban (PR #710)
 - **Bejelentés:** a megrendelőből (QuickCargo) az ár és a megrendelés-szám nem olvasódott ki.

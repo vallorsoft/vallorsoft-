@@ -90,3 +90,18 @@ describe('handler-kapuk', () => {
     expect(res.json.mock.calls[0][0].result.ok).toBe(false);
   });
 });
+
+describe('éjszakai szünet (háttér-frissítés)', () => {
+  const at = (h) => Date.parse('2026-12-10T' + String(h).padStart(2, '0') + ':30:00+02:00');
+  afterEach(() => { delete process.env.ORDER_ETA_NIGHT; });
+  test('alap 22–06 bukaresti idő szerint', () => {
+    expect(eta.isNight(at(23))).toBe(true);
+    expect(eta.isNight(at(3))).toBe(true);
+    expect(eta.isNight(at(6))).toBe(false);
+    expect(eta.isNight(at(14))).toBe(false);
+  });
+  test('kikapcsolható', () => {
+    process.env.ORDER_ETA_NIGHT = 'off';
+    expect(eta.isNight(at(23))).toBe(false);
+  });
+});

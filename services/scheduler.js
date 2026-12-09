@@ -2092,7 +2092,7 @@ function startOrderEtaScheduler() {
   const PER_ROUND = Math.max(1, Math.min(100, parseInt(process.env.ORDER_ETA_PER_ROUND, 10) || 25));
   let running = false;
   async function tick() {
-    if (running) return;
+    if (running || eta.isNight()) return;   // éjszaka nincs háttér-frissítés (a kézi 🔄 működik)
     running = true;
     try {
       for (const q of await eta.pickQueue(PER_ROUND)) {
