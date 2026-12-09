@@ -88,6 +88,7 @@ window.VS_FEATURES = [
   { key: 'settings',         label: 'Beállítások',                 group: 'Rendszer', core: true },
   // ── Prémium funkció-gate-ek (csomag-szintű korlátozáshoz) ──────────────────
   { key: 'visszfuvar-radar',     label: 'Visszfuvar-radar 🎯',          group: 'Fuvarozás & Logisztika' },
+  { key: 'order-eta',            label: 'Várható érkezés (ETA) a fuvar-kártyán 🛞 — HERE kell', group: 'Fuvarozás & Logisztika' },
   { key: 'toll-becsles',         label: 'Útdíj-becslés 🛣️',             group: 'Fuvarozás & Logisztika' },
   { key: 'ai-kiolvasas',         label: 'AI kiolvasás — e-mail 🤖',     group: 'Fuvarozás & Logisztika' },
   { key: 'mail-inbox',           label: 'Levelek (postafiók + válasz) 📥', group: 'Fuvarozás & Logisztika' },

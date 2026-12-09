@@ -36,6 +36,8 @@ handlers.exportCompanyData = async function (req, res) {
                                            to_jsonb(bc) ->> 'source' AS source, to_jsonb(bc) ->> 'rendszam' AS rendszam
                                       FROM border_crossings bc LEFT JOIN users u ON LOWER(u.email) = LOWER(bc.email_sofer)
                                      WHERE COALESCE((to_jsonb(bc) ->> 'company_id')::int, u.company_id) = $1`),
+      // 🛞 ETA: sofőrönként tanult vezetési stílus (a GPS-előzményből) — személyes adat.
+      driver_drive_profile: await rows('SELECT driver_email, speed_factor, moving_kmh, day_drive_h, samples, updated_at FROM driver_drive_profile WHERE company_id = $1'),
       // Portál-belépők (személyes adat: e-mail/név) — jelszó-hash és invite-token KIZÁRVA.
       client_portal_users: await rows('SELECT id, client_id, email, nev, activ, last_login, created_at FROM client_users WHERE company_id = $1'),
       carrier_portal_users: await rows('SELECT id, carrier_id, email, nev, activ, last_login, created_at FROM carrier_users WHERE company_id = $1'),
@@ -108,6 +110,9 @@ handlers.anonymizeUser = async function (req, res, args) {
       await pool.query(
         `UPDATE fuel_loss_alerts SET driver_email = $2 WHERE company_id = $3 AND LOWER(driver_email) = LOWER($1)`,
         [oldEmail, 'deleted-' + uid + '@anonimizat.local', cid]).catch(() => {});
+      // 🛞 ETA: a sofőr tanult vezetési profilja — törlés.
+      await pool.query(`DELETE FROM driver_drive_profile WHERE company_id = $1 AND driver_email = LOWER($2)`,
+        [cid, oldEmail]).catch(() => {});
     }
     // AI-chat: a felhasználó nem értett mondatai (saját szöveg) — törlés.
     await pool.query(`DELETE FROM chat_miss_log WHERE company_id = $1 AND user_id = $2`, [cid, uid]).catch(() => {});

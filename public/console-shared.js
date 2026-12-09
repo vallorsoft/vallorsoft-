@@ -6677,6 +6677,10 @@ function renderFilteredOrders(list) {
     var idCell = c.fuvar_no
       ? '<b>'+esc(c.fuvar_no)+'</b>'
       : '<b class="text-muted">—</b>';
+    // 🛞 várható érkezés (ETA) — aktív, belső sofőrös fuvarnál; az OrderEta tölti ki (HERE nélkül üres marad)
+    if ((c.status==='Alocat'||c.status==='In Curs') && c.email_sofer && c.rendszam_camion) {
+      idCell += ' <span class="vs-eta-ind" data-eta-ind="'+esc(String(c.id))+'"></span>';
+    }
     // data-label a cellákon: sofőr-módban mobilon a táblázat kártyás nézetté
     // alakul, és a label (Ügyfél/Útvonal/…) a cella elé kerül (CSS ::before).
     return '<tr class="vsl-orow vsl-orow-'+sc+'"'+rowStyle+'><td class="vsl-orow-first" data-label="'+t('list.colId')+'" title="'+esc(String(c.id))+'">'+idCell+'</td><td data-label="'+t('list.colClient')+'">'+clientCell+'</td>'+
@@ -6698,6 +6702,7 @@ function renderFilteredOrders(list) {
   }).join('');
   updateOrderSelBar();
   decorateUitIndicators(list);
+  if (window.OrderEta) OrderEta.decorate();
   decorateInvoiceIndicators(list);
   // A friss sorokra (szűrés/keresés esetén is) alkalmazzuk a mentett
   // oszlop-sorrendet — a sorok kanonikus sorrendben renderelődnek.
