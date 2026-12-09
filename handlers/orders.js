@@ -763,6 +763,16 @@ handlers.comCreate = async function (req, res, args) {
         }
       } catch (e) { console.error('UIT-kódok beszúrás hiba (fuvar mentve, de UIT nem):', e); }
 
+      // 🛞 ETA: csak a fuvar kiírásakor egyszer (háttér-frissítés nincs — utána csak a kézi 🔄)
+      if (status === 'Alocat' && email_sofer && rendszam_camion && process.env.NODE_ENV !== 'test') {
+        setImmediate(async () => {
+          try {
+            const { featureEnabled } = require('../lib/featureEnabled');
+            if (await featureEnabled(company_id, 'order-eta')) await require('../lib/orderEta').computeForOrder(company_id, id);
+          } catch (e) { console.warn('[OrderEta] kiíráskori számítás hiba', id, e.message); }
+        });
+      }
+
       return res.json({ result: {
         ok: true, id: id, fuvar_no: fuvar_no,
         paired_driver: pair.autoPaired === 'driver' ? (nume_sofer || email_sofer) : null,

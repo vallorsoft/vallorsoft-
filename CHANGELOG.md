@@ -14,6 +14,11 @@
 
 ---
 
+## 2026-12-09 — 🛞 Fuvar ETA: háttér-frissítés kikapcsolva — csak kiíráskor + kézzel (PR #712)
+- A 3 órás háttér-ütemező (`startOrderEtaScheduler`) és az éjszakai szünet (`ORDER_ETA_NIGHT`) TÖRÖLVE.
+- Az ETA a fuvar kiírásakor egyszer számolódik (`comCreate`, ha `Alocat` + sofőr + vontató, `order-eta` kapcsoló + HERE), háttérben, a mentést nem lassítja; utána csak a 🔄 gombbal.
+- A modal felirata: „becslés — a fuvar kiírásakor számolva, frissítés a 🔄 gombbal" (RO+HU). Cache-bust `?v=20261209eta2`. 2784 Jest zöld.
+
 ## 2026-12-09 — 🛞 Fuvar ETA: várható érkezés a fel-/lerakóhoz, a sofőr tanult tempójából (PR #711)
 - **Kérés:** a kiosztott fuvar kártyáján kis kormány-ikon mutassa, mikorra ér oda a sofőr a felrakóra / lerakóra — élő GPS + a sofőr vezetési stílusa + pihenők; HERE nélkül ne jelenjen meg; 3 óránként háttérben, kézzel is frissíthető; tanuljon a sofőr korábbi útjaiból (pl. Brassó → Nagyvárad átlaga).
 - **`lib/orderEta.js`:** élő pozíció (`vehiclePositions`) → HERE 40 t kamion-útvonal a nyitott állomásokon át (`estimateRoute`, OSRM soha) × a sofőr tanult tempó-szorzója; a mai vezetett idő és a legutóbbi szünet a GPS-pontsorból; szimuláció EU 561/2006 szerint (4,5 h → 45 perc, napi limit → 11 h pihenő; este kezdett hosszú állás = pihenő folyamatban); rakodási idő a tanult `siteDwell`-ből (alap 60 perc).
