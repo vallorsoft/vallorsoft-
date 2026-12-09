@@ -2872,7 +2872,7 @@
     'eta.noProfile': { hu: 'még tanul', ro: 'încă învață' },
     'eta.dayMax': { hu: 'napi vezetés', ro: 'condus zilnic' },
     'eta.computed': { hu: 'Számolva', ro: 'Calculat' },
-    'eta.disclaimer': { hu: 'becslés, 3 óránként frissül', ro: 'estimare, se actualizează la 3 ore' },
+    'eta.disclaimer': { hu: 'becslés — a fuvar kiírásakor számolva, frissítés a 🔄 gombbal', ro: 'estimare — calculată la emiterea cursei, actualizare cu butonul 🔄' },
     'eta.refresh': { hu: 'Frissítés', ro: 'Actualizează' },
     'eta.refreshing': { hu: 'Számolás…', ro: 'Se calculează…' },
     'cs.tt.autoRouteKm': { hu: 'Automata útvonal-km (térkép szerint) — összevetésre', ro: 'Km rută automat (după hartă) — pentru comparație' },

@@ -2081,37 +2081,7 @@ function startDocArchiveScheduler() {
   setInterval(tick, 60 * 60 * 1000);
 }
 
-// ════════════════════════════════════════════════════════════════
-//  🛞 FUVAR ETA (várható érkezés a fel-/lerakóhoz)
-//  Aktív, belső sofőrös fuvarok, HERE-kulcsos cégnél: 3 óránként újraszámolva
-//  (lib/orderEta.js). A tick 15 percenként nézi, kinek járt le a 3 óra.
-// ════════════════════════════════════════════════════════════════
-function startOrderEtaScheduler() {
-  const eta = require('../lib/orderEta');
-  const { featureEnabled } = require('../lib/featureEnabled');
-  const PER_ROUND = Math.max(1, Math.min(100, parseInt(process.env.ORDER_ETA_PER_ROUND, 10) || 25));
-  let running = false;
-  async function tick() {
-    if (running || eta.isNight()) return;   // éjszaka nincs háttér-frissítés (a kézi 🔄 működik)
-    running = true;
-    try {
-      for (const q of await eta.pickQueue(PER_ROUND)) {
-        try {
-          if (!(await featureEnabled(q.company_id, 'order-eta'))) continue;
-          await eta.computeForOrder(q.company_id, q.id);
-        } catch (e) { console.warn('[OrderEta] fuvar hiba', q.id, e.message); }
-      }
-    } catch (e) {
-      if (!(e && (e.code === '42P01' || e.code === '42703'))) console.warn('[OrderEta] sor hiba', e.message);
-    } finally { running = false; }
-  }
-  setTimeout(tick, 2 * 60 * 1000);
-  const interval = setInterval(tick, 15 * 60 * 1000);
-  console.log('[OrderEta] Fuvar ETA háttér-számítás elindítva (3 óránként fuvaronként).');
-  return interval;
-}
-
-module.exports = { startOrderEtaScheduler, startDocArchiveScheduler, startWaybillDocCheckScheduler, startBnrRatesScheduler, startIntakeScheduler, startExpiryScheduler, startGpsMileageScheduler, startMonthEndSnapshotScheduler, startServiceDueScheduler, startMonthlyReportScheduler, startEFacturaStatusScheduler, startTrialExpiryScheduler, startTrialReminderScheduler, startCancelReminderScheduler, startStatsReportScheduler, startPaymentDueScheduler, startPdfWorkspaceCleanup, startMorningDigestScheduler, startGpsDailyTrackScheduler, startChatHistoryCleanup, startGpsTrackHistoryScheduler, startStopMatchScheduler, startGpsOfferScanScheduler, startOrderRouteKmScheduler, startBorderAutoScheduler, startFuelLossScheduler };
+module.exports = { startDocArchiveScheduler, startWaybillDocCheckScheduler, startBnrRatesScheduler, startIntakeScheduler, startExpiryScheduler, startGpsMileageScheduler, startMonthEndSnapshotScheduler, startServiceDueScheduler, startMonthlyReportScheduler, startEFacturaStatusScheduler, startTrialExpiryScheduler, startTrialReminderScheduler, startCancelReminderScheduler, startStatsReportScheduler, startPaymentDueScheduler, startPdfWorkspaceCleanup, startMorningDigestScheduler, startGpsDailyTrackScheduler, startChatHistoryCleanup, startGpsTrackHistoryScheduler, startStopMatchScheduler, startGpsOfferScanScheduler, startOrderRouteKmScheduler, startBorderAutoScheduler, startFuelLossScheduler };
 // Belső segédek (nem ütemezők) — a lib/* riasztók is ezeket használják
 Object.defineProperty(module.exports, '_emailAlertToAdmins', { enumerable: false, value: _emailAlertToAdmins });
 Object.defineProperty(module.exports, '_roundSize', { enumerable: false, value: roundSize });
