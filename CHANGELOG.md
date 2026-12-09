@@ -14,6 +14,14 @@
 
 ---
 
+## 2026-12-09 — 🛞 Fuvar ETA: várható érkezés a fel-/lerakóhoz, a sofőr tanult tempójából (PR #711)
+- **Kérés:** a kiosztott fuvar kártyáján kis kormány-ikon mutassa, mikorra ér oda a sofőr a felrakóra / lerakóra — élő GPS + a sofőr vezetési stílusa + pihenők; HERE nélkül ne jelenjen meg; 3 óránként háttérben, kézzel is frissíthető; tanuljon a sofőr korábbi útjaiból (pl. Brassó → Nagyvárad átlaga).
+- **`lib/orderEta.js`:** élő pozíció (`vehiclePositions`) → HERE 40 t kamion-útvonal a nyitott állomásokon át (`estimateRoute`, OSRM soha) × a sofőr tanult tempó-szorzója; a mai vezetett idő és a legutóbbi szünet a GPS-pontsorból; szimuláció EU 561/2006 szerint (4,5 h → 45 perc, napi limit → 11 h pihenő; este kezdett hosszú állás = pihenő folyamatban); rakodási idő a tanult `siteDwell`-ből (alap 60 perc).
+- **Útvonal-tanulás:** a sofőr korábbi lezárt fuvarjai viszonylatonként (első felrakó városa → utolsó lerakó városa), a tényleges időtartamok átlaga (kiugró út kihagyva) a becslésbe keverve — 1 út 33%, 3 út 60%, 8+ út 80% súllyal; a ± tartomány is szűkül.
+- **Sofőr-profil** (`driver_drive_profile`): a GPS-ben mért menetidő / HERE-menetidő szorzó (0,85–1,5), átlagsebesség, tipikus napi vezetési idő — hetente újratanulva.
+- **Felület:** 🛞 ikon a fuvarlista fuvar-száma mellett (zöld időben / sárga szoros / piros késik / szürke régi GPS); kattintásra buborék állomásonként (várható idő ± tartomány, km, szünetek, éjszakai pihenő, viszonylat-átlag) + 🔄 kézi frissítés (fuvaronként 2 percenként). HERE-kulcs nélkül vagy kikapcsolt `order-eta` funkciónál nincs ikon.
+- **Háttér:** `startOrderEtaScheduler` 15 perces tick, fuvaronként 3 óránként, csak HERE-kulcsos cégnél; **éjszaka (22:00–06:00, `ORDER_ETA_NIGHT`) nincs háttér-frissítés**, a kézi 🔄 akkor is megy. Migráció `db/zzzz-order-eta.sql`; GDPR export / anonimizálás bekötve. Teszt +13 (`orderEta.test.js`); **2786 Jest zöld**; valós Postgres 16-on végigfuttatva.
+
 ## 2026-12-07 — 💶 Megrendelő-kiolvasás: ár + megrendelés-szám QuickCargo-formátumban (PR #710)
 - **Bejelentés:** a megrendelőből (QuickCargo) az ár és a megrendelés-szám nem olvasódott ki.
 - **Ár:** a lerakó címének folytatása az ár-sort is a címhez vette → `lib/orderText.js` `nextValues` ár / fizetési sornál (`PRICE_LINE`) megáll; + `pret agreat` / `tarif agreat` címke.

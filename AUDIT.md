@@ -7,6 +7,7 @@
 
 ## 📋 Javítási napló (élő státusz)
 
+- **2026-12-09 (PR #711)** — **Fuvar ETA:** az új RPC-k (`getOrderEtaList` / `getOrderEta` / `refreshOrderEta`) csak Admin/Manager, `order-eta` funkció-kapcsoló + HERE-kulcs kapu; minden lekérdezés `company_id`-szűrt, paraméteres (a kézi frissítés előtt fuvar-tulajdon ellenőrzés); a kézi frissítés fuvaronként 2 percenként (HERE-költség-védelem). A sofőr-profil (`driver_drive_profile`) személyes adat → GDPR export + anonimizáláskor törlés. A sofőr nem éri el; a HERE-kulcs csak a szerveren.
 - **2026-12-07 (PR #710)** — **Helyi megrendelő-kiolvasás:** csak a tiszta szöveg-értelmező (`lib/orderText`) címkéi / szabályai változtak; nincs új végpont, lekérdezés vagy adat-út.
 - **2026-12-07 (PR #709)** — **Felrakó / lerakó darabszám:** a kliens-darabszám szerveren validált (egész, 1–20; különben figyelmen kívül), a pontok száma így felülről korlátos; az új `lib/stopCount` tiszta függvény (nincs DB / hálózat), a kimenet a meglévő `sanitize` fehérlistán megy át. Nincs új végpont / írási út.
 - **2026-12-07 (PR #708)** — **Megbízó → ügyfél:** az `ensureClientFromDoc` minden lekérdezése `company_id`-szűrt, paraméteres (név-egyezés csak a saját cég ügyfelei közt); a kiolvasott mezők fehérlistázva, hossz-korlátozva (e-mail formátum, ország ISO2); új ügyfél audit-naplózva (`client.create`), `complet_facturare=false`. Csak a meglévő Admin/Manager + `ai-kiolvasas` kapu mögött fut.

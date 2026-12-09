@@ -67,6 +67,7 @@ const handlers = Object.assign(
   require('../handlers/gpsToll'),
   require('../handlers/stopMatch'),
   require('../handlers/stopGpsOffers'),
+  require('../handlers/orderEta'),
   require('../handlers/statsV2'),
   require('../handlers/statsInsights'),
   require('../handlers/statsHealth'),
