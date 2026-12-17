@@ -13,7 +13,9 @@ const { featureEnabled } = require('../lib/featureEnabled');
 const router = express.Router();
 
 const own = (req) => req.session.user.company_id;
-const LIST_COLS = `id, source_email, subject, received_at, raw_text, pdf_name, extracted,
+// A raw_text (a levél / PDF teljes szövege) NEM megy a listába — a felület nem használja,
+// és 300 sorig minden megnyitáskor letöltődött (DB-forgalom). Az AI-kiolvasás külön olvassa.
+const LIST_COLS = `id, source_email, subject, received_at, pdf_name, extracted,
                    confidence, ai_used, status, created_order_id, created_at`;
 
 // ---- AI ki/be beállítás (cégenként, a company_integrations meta-ban) ----

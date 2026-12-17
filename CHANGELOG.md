@@ -14,6 +14,12 @@
 
 ---
 
+## 2026-12-17 — 🗄️ Neon adatforgalom-csökkentés: iratellenőrzés fájl nélkül, GPS-nap jelölés, beérkező lista (PR: nyitásra vár)
+- `lib/waybillDocCheck.js`: a menetlevél irat-lista lekérdezése többé NEM hozza a fájlokat (`original_base64`/`signed_base64`); a `docText` a fájlt csak akkor kéri le külön (id szerint), ha az iratnak még nincs mentett szövege (`text_status`). A hiányos csomag 20 perc helyett naponta egyszer kerül újra sorra (`INCOMPLETE_RECHECK_HOURS` = 24), de azonnal újra, ha irat változott, a fuvarja változott (`updated_at`/`finalized_at`/`descarcat_at`) vagy a cég új tanult adatot kapott (`waybill_doc_patterns`/`waybill_doc_feedback`) — a találatok nem késnek.
+- `lib/gpsTrack.js` `mergeDay`: az `updated_at` csak akkor lép, ha a pontsor tényleg változott (eddig 15 percenként üres körben is → a határátlépés-felismerő és az üzemanyag-riasztó újraolvasta a napokat).
+- `routes/inbound-orders.js`: a beérkező megrendelések listája nem adja vissza a `raw_text`-et (a felület nem használta).
+- Teszt: `tests/integration/db-traffic-db.test.js` (12 eset, valódi DB); 2896 Jest zöld.
+
 ## 2026-12-09 — 🛞 Fuvar ETA: háttér-frissítés kikapcsolva — csak kiíráskor + kézzel (PR #712)
 - A 3 órás háttér-ütemező (`startOrderEtaScheduler`) és az éjszakai szünet (`ORDER_ETA_NIGHT`) TÖRÖLVE.
 - Az ETA a fuvar kiírásakor egyszer számolódik (`comCreate`, ha `Alocat` + sofőr + vontató, `order-eta` kapcsoló + HERE), háttérben, a mentést nem lassítja; utána csak a 🔄 gombbal.
